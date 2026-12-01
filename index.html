@@ -8,11 +8,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="书词斩">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="书词斩：读写教程2 核心词汇背单词应用，卡片记忆、四种测试、艾宾浩斯复习，手机电脑进度自动同步。">
+<meta name="description" content="书词斩：背单词应用，卡片记忆、四种测试、艾宾浩斯复习，支持自建词库与手机电脑进度同步。">
+<meta property="og:title" content="书词斩">
+<meta property="og:site_name" content="书词斩">
+<meta property="og:description" content="书词斩 · 把单词斩下！支持自建词库、跨设备同步的背单词应用。">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<title>书词斩 · 读写教程2 核心词汇</title>
+<title>书词斩</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -45,7 +48,7 @@
     <section class="page active" id="page-home">
       <div class="install-tip" id="installTip" style="display:none">
         <span style="font-size:20px">📱</span>
-        <span>浏览器菜单 →「添加到主屏幕」，即可像 App 一样全屏使用，还能离线打开。</span>
+        <span onclick="InstallGuide.open()" style="flex:1;cursor:pointer">点这里查看「添加到主屏幕」步骤，像 App 一样全屏使用</span>
         <span class="x" onclick="this.parentNode.style.display='none'">✕</span>
       </div>
       <div class="hero card">
@@ -56,6 +59,7 @@
           <div class="hero-actions">
             <button class="btn btn-primary btn-lg" onclick="App.startStudy()">▶ 开始背单词</button>
             <button class="btn btn-ghost btn-lg" onclick="App.go('quiz')">✏️ 进入测试</button>
+            <button class="btn btn-ghost btn-lg" onclick="MyVocab.openImport()">📋 导入我的单词</button>
           </div>
         </div>
         <div class="hero-right">
@@ -280,11 +284,23 @@
           <div class="stepper"><button onclick="App.changeRate(-0.1)">−</button><span id="rateValue">0.9</span><button onclick="App.changeRate(0.1)">＋</button></div>
         </div>
         <div class="setting-row">
+          <div><b>发音方式</b><p class="muted">自动适配所有浏览器；在线发音在微信、QQ、华为浏览器等内置浏览器中同样可用</p></div>
+          <div class="tts-modes">
+            <button data-tts-mode="auto" onclick="App.setTtsMode('auto')">自动</button>
+            <button data-tts-mode="online" onclick="App.setTtsMode('online')">在线</button>
+            <button data-tts-mode="local" onclick="App.setTtsMode('local')">本地</button>
+          </div>
+        </div>
+        <div class="setting-row">
           <div><b>参与学习的单元</b><p class="muted">未选中的单元不参与学习和测试</p></div>
           <div class="unit-checks" id="unitChecks"></div>
         </div>
         <div class="setting-row">
-          <div><b>内容更新</b><p class="muted">在线编辑词库，发布后所有设备自动更新</p></div>
+          <div><b>我的词库</b><p class="muted">批量粘贴导入自己的单词，跨设备同步</p></div>
+          <button class="btn btn-primary btn-sm" onclick="App.go('mine')">📋 批量导入</button>
+        </div>
+        <div class="setting-row">
+          <div><b>内容更新</b><p class="muted">在线编辑共享词库，发布后所有设备自动更新</p></div>
           <button class="btn btn-ghost btn-sm" onclick="App.go('content')">📝 内容管理</button>
         </div>
         <div class="setting-row">
@@ -296,6 +312,31 @@
         </div>
       </div>
       <div class="about-note">词库来源：《读写教程2》核心词汇，由 38 张书页照片提取整理。可在「内容管理」中随时增改词条并发布到云端。</div>
+    </section>
+
+    <!-- 我的词库页 -->
+    <section class="page" id="page-mine">
+      <div class="quiz-head">
+        <div><h2>我的词库</h2><p class="muted">每个人都能导入自己的单词，只属于你的同步码</p></div>
+        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
+      </div>
+      <div class="card mine-card">
+        <div class="section-head"><h2>批量导入</h2><span class="section-note" id="myWordCount">0</span></div>
+        <p class="muted">把单词表直接从 Excel / 网页 / 笔记里复制，一次性粘贴进来即可，不用再一个个添加。</p>
+        <div class="btn-group wrap">
+          <button class="btn btn-primary btn-sm" onclick="MyVocab.openImport()">📋 粘贴批量导入</button>
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('myFile').click()">📥 导入文件</button>
+          <button class="btn btn-ghost btn-sm" onclick="MyVocab.exportMy()">📤 导出我的词库</button>
+          <button class="btn btn-ghost btn-sm" onclick="App.go('sync')">☁️ 开启同步</button>
+          <button class="btn btn-danger btn-sm" onclick="MyVocab.clear()">🗑 清空</button>
+          <input type="file" id="myFile" accept=".json,.txt,.csv" style="display:none" onchange="MyVocab.importFile(this)">
+        </div>
+        <div class="admin-note" id="mySyncTip"></div>
+      </div>
+      <div class="card mine-card">
+        <div class="section-head"><h2>我的单词</h2><span class="section-note">导入后自动加入学习和测试</span></div>
+        <div id="myWordList"></div>
+      </div>
     </section>
 
     <!-- 内容管理页 -->
@@ -344,7 +385,48 @@
     <button data-page="quiz" onclick="App.go('quiz')"><span>✏️</span>测试</button>
     <button data-page="review" onclick="App.go('review')"><span>🔄</span>复习</button>
     <button data-page="book" onclick="App.go('book')"><span>📒</span>单词本</button>
+    <button data-page="mine" onclick="App.go('mine')"><span>📋</span>我的词库</button>
   </nav>
+
+  <!-- 批量导入弹窗 -->
+  <div class="modal-mask" id="importModal" onclick="if(event.target===this)MyVocab.closeImport()">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>📋 批量导入单词</h3>
+        <button class="icon-btn" onclick="MyVocab.closeImport()">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">每行一个词，支持从 Excel / 网页直接复制，也支持 JSON：<br>
+          <code>abandon /əˈbændən/ v. 放弃</code><br>
+          <code>abandon　放弃</code> · <code>abandon,放弃</code> · <code>{"words":[{"word":"abandon","meaning":"放弃"}]}</code>
+        </p>
+        <textarea id="importText" class="content-json" placeholder="在这里一次性粘贴所有单词…" oninput="MyVocab.preview()"></textarea>
+        <div class="import-opts">
+          <label>归入单元<input id="importUnit" class="search-input" list="unitOptions" value="我的词库" placeholder="我的词库"></label>
+          <datalist id="unitOptions"></datalist>
+          <label>同步码<input id="importSyncCode" class="search-input" placeholder="留空则只存本机" maxlength="64"></label>
+          <label class="import-check"><input type="checkbox" id="importModeAppend" checked> 追加（不覆盖已有词）</label>
+        </div>
+        <div class="import-preview" id="importPreview"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="MyVocab.closeImport()">取消</button>
+        <button class="btn btn-primary" onclick="MyVocab.confirmImport()">✅ 一键导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 添加到主屏幕引导 -->
+  <div class="modal-mask" id="installModal" onclick="if(event.target===this)this.classList.remove('show')">
+    <div class="modal" style="width:min(480px,100%)">
+      <div class="modal-head"><h3>📲 添加到主屏幕</h3><button class="icon-btn" onclick="document.getElementById('installModal').classList.remove('show')">✕</button></div>
+      <div class="modal-body" id="installBody"></div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="document.getElementById('installModal').classList.remove('show')">知道了</button>
+        <button class="btn btn-primary" id="installNativeBtn" style="display:none" onclick="Content.install()">立即安装</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 提示条 -->
   <div class="toast" id="toast"></div>

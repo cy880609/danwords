@@ -14,7 +14,7 @@ const INTERVALS = [1, 2, 4, 7, 15, 30, 60, 120];
 const LEVEL_NAMES = ['新词','1天','2天','4天','7天','15天','30天','已掌握'];
 
 const defaultState = () => ({
-  settings: { dailyGoal: 20, rate: 0.9, sound: true, units: UNIT_NAMES.slice() },
+  settings: { dailyGoal: 20, rate: 0.9, sound: true, ttsMode: 'auto', units: UNIT_NAMES.slice() },
   // word -> {level, due, seen, correct, wrong, starred, last}
   prog: {},
   // 'YYYY-MM-DD' -> {learned:0, quiz:0, correct:0}
@@ -48,12 +48,17 @@ function save(){
   localStorage.setItem(LS_KEY, JSON.stringify(state));
   if(Sync.code){ clearTimeout(save._t); save._t=setTimeout(()=>Sync.upload(true),1500); }
 }
-// 重新计算可见词表（内容更新后调用）
+// 重新计算可见词表（共享词库 + 我的词库）
 function refreshWords(){
-  WORDS = (window.WORD_DATA && window.WORD_DATA.words) || WORDS;
+  const base = (window.WORD_DATA && window.WORD_DATA.words) || BUILTIN_WORDS;
+  const mine = (typeof MyVocab !== 'undefined' && MyVocab.words) ? MyVocab.words : [];
+  const seen = new Set(base.map(w => String(w.word || '').trim().toLowerCase()));
+  const extra = mine.filter(w => !seen.has(String(w.word || '').trim().toLowerCase()));
+  WORDS = base.concat(extra);
   App.renderHome(); App.renderSettings();
   if(document.getElementById('page-book').classList.contains('active')) App.renderBook();
   if(document.getElementById('page-stats').classList.contains('active')) App.renderStats();
+  if(document.getElementById('page-mine').classList.contains('active')) MyVocab.render();
 }
 function todayStr(d=new Date()){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function getToday(){ const k=todayStr(); if(!state.history[k]) state.history[k]={learned:0,quiz:0,correct:0}; return state.history[k]; }
@@ -67,19 +72,105 @@ function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.rando
 function sample(arr,n){ return shuffle(arr.slice()).slice(0,n); }
 function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
-/* ==================== 发音 ==================== */
+/* ==================== 发音：在线 TTS + 浏览器本地双引擎 ==================== */
+// 微信 / QQ / 华为 / 抖音等 App 内置浏览器普遍不支持 Web Speech API，
+// 因此默认用在线 TTS（有道词典音频），本地语音作为离线兜底。
+// ttsMode: auto（在线优先，失败转本地） / online / local
 let voices = [];
-function loadVoices(){ voices = speechSynthesis.getVoices().filter(v=>/en/i.test(v.lang)); }
-if('speechSynthesis' in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+let audioUnlocked = false;
+let ttsAudio = null;
+// 多个在线音源依次兜底：某个源在个别 App / 网络下被拦时自动换下一个
+const TTS_ONLINE = [
+  'https://dict.youdao.com/dictvoice?type=2&audio=',
+  'https://dict.youdao.com/dictvoice?type=1&audio=',
+  'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q='
+];
+let ttsSource = 0;
+
+function loadVoices(){
+  try{ voices = (speechSynthesis.getVoices()||[]).filter(v=>/en/i.test(v.lang)); }
+  catch(e){ voices = []; }
+}
+if('speechSynthesis' in window){ loadVoices(); try{ speechSynthesis.onvoiceschanged = loadVoices; }catch(e){} }
+
+// 移动端自动播放解锁：用 Web Audio 播放静音 buffer
+function unlockAudio(){
+  if(audioUnlocked) return;
+  try{
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if(Ctx){
+      const ctx = new Ctx();
+      const src = ctx.createBufferSource();
+      src.buffer = ctx.createBuffer(1, 1, 22050);
+      src.connect(ctx.destination);
+      src.start(0);
+      if(ctx.state === 'suspended') ctx.resume();
+    }
+    audioUnlocked = true;
+  }catch(e){}
+  try{
+    const wxReady = ()=>{ try{ WeixinJSBridge.invoke('getNetworkType', {}, ()=>{}); }catch(e){} };
+    if(window.WeixinJSBridge) wxReady();
+    else document.addEventListener('WeixinJSBridgeReady', wxReady, {once:true});
+  }catch(e){}
+}
+['touchstart','click','keydown'].forEach(function(ev){
+  document.addEventListener(ev, unlockAudio, {once:true, passive:true});
+});
+
+function speakOnline(word, rate, fallback){
+  if(ttsAudio){ try{ ttsAudio.pause(); }catch(e){} }
+  const start = ttsSource % TTS_ONLINE.length;
+  const order = TTS_ONLINE.map((_,i)=>TTS_ONLINE[(start+i)%TTS_ONLINE.length]);
+  let idx = 0, done = false;
+  const finish = function(ok){
+    if(done) return; done = true;
+    if(ok) ttsSource = (start + idx - 1) % TTS_ONLINE.length;
+    else if(fallback) fallback();
+    else if(!audioUnlocked) App.toast('请先点一下屏幕，再播放发音');
+    else App.toast('语音加载失败，请检查网络后重试');
+  };
+  const next = function(){
+    if(done || idx >= order.length) return finish(false);
+    const url = order[idx++] + encodeURIComponent(word);
+    let settled = false;
+    const fail = function(){ if(settled)return; settled=true; next(); };
+    const a = new Audio(url);
+    a.playbackRate = Math.max(0.5, Math.min(2, rate || 1));
+    a.onerror = fail;
+    a.onplaying = function(){ if(!settled){ settled=true; finish(true); } };
+    try{ const p = a.play(); if(p && p.catch) p.catch(fail); }catch(e){ fail(); }
+    ttsAudio = a;
+  };
+  next();
+}
+
+// 本地发音失败时也能回到在线音源，任何 App 都不会停在“不支持语音”上
+function speakLocal(word, rate, fallback){
+  const hasLocal = ('speechSynthesis' in window) && ('SpeechSynthesisUtterance' in window);
+  if(!hasLocal){ if(fallback) fallback(); return; }
+  let settled = false;
+  const fail = function(){ if(settled)return; settled=true; if(fallback) fallback(); };
+  try{
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(word);
+    u.lang = 'en-US'; u.rate = rate || state.settings.rate; u.pitch = 1;
+    const v = voices.find(v=>/en[-_]US/i.test(v.lang)) || voices[0];
+    if(v) u.voice = v;
+    u.onerror = fail;
+    speechSynthesis.speak(u);
+    setTimeout(()=>{ if(!speechSynthesis.speaking) fail(); }, 1200);
+  }catch(e){ fail(); }
+}
+
 function speak(word, rate){
   if(!state.settings.sound) return;
-  if(!('speechSynthesis' in window)){ App.toast('当前浏览器不支持语音朗读'); return; }
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(word);
-  u.lang = 'en-US'; u.rate = rate || state.settings.rate; u.pitch = 1;
-  const v = voices.find(v=>/en[-_]US/i.test(v.lang)) || voices[0];
-  if(v) u.voice = v;
-  speechSynthesis.speak(u);
+  rate = rate || state.settings.rate;
+  const mode = state.settings.ttsMode || 'auto';
+  const hasLocal = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  const viaNet = ()=>speakOnline(word, rate, hasLocal ? ()=>speakLocal(word,rate) : null);
+  if(mode === 'local' && hasLocal){ speakLocal(word, rate, ()=>speakOnline(word,rate)); return; }
+  viaNet(); // auto / online：网络音频优先，兼容所有 App 内置浏览器
 }
 
 /* ==================== App 控制器 ==================== */
@@ -99,6 +190,7 @@ const App = {
     if(page==='settings') this.renderSettings();
     if(page==='sync') Sync.render();
     if(page==='content') Content.render();
+    if(page==='mine'){ MyVocab.render(); MyVocab.pull(); }
     if(page==='quiz' && !quiz.active){ /* 保留模式选择界面 */ }
     window.scrollTo({top:0,behavior:'smooth'});
   },
@@ -481,6 +573,7 @@ const App = {
   renderSettings(){
     document.getElementById('goalValue').textContent=state.settings.dailyGoal;
     document.getElementById('rateValue').textContent=state.settings.rate.toFixed(1);
+    document.querySelectorAll('[data-tts-mode]').forEach(b=>b.classList.toggle('active',b.dataset.ttsMode===(state.settings.ttsMode||'auto')));
     document.getElementById('soundToggle').classList.toggle('off',!state.settings.sound);
     document.getElementById('unitChecks').innerHTML=UNIT_NAMES.map(u=>`<label class="unit-check"><input type="checkbox" value="${u}" ${state.settings.units.includes(u)?'checked':''} onchange="App.setUnit('${u}',this.checked)">${u}</label>`).join('');
     document.getElementById('bookUnit').innerHTML='<option value="all">所有单元</option>'+UNIT_NAMES.map(u=>`<option value="${u}">${u}</option>`).join('');
@@ -493,6 +586,7 @@ const App = {
   },
   changeGoal(d){ state.settings.dailyGoal=Math.max(5,Math.min(100,state.settings.dailyGoal+d)); save(); this.renderSettings(); },
   changeRate(d){ state.settings.rate=Math.max(0.5,Math.min(1.5,Math.round((state.settings.rate+d)*10)/10)); save(); this.renderSettings(); speak('hello'); },
+  setTtsMode(mode){ state.settings.ttsMode=mode; save(); this.renderSettings(); App.toast(mode==='auto'?'自动选择发音方式':(mode==='online'?'使用在线发音':'使用本地发音')); speak('hello'); },
   exportData(){
     const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
@@ -555,20 +649,26 @@ const Sync = {
   apiUrl(suffix){ return withShare(SYNC_API + (suffix||'')); },
 
   async login(){
-    if(this.busy)return;
     const input=document.getElementById('syncCodeInput');
-    const code=(input?.value||'').trim();
+    return this.connect((input?.value||'').trim());
+  },
+
+  // 供「我的词库」等入口复用：用指定同步码连接云端
+  async connect(code){
+    if(this.busy)return false;
+    code=String(code||'').trim();
     if(code.length<4||code.length>64||!/^[A-Za-z0-9_\-\u4e00-\u9fa5]+$/.test(code)){
-      this.msg('同步码需为 4-64 位字母、数字、下划线、横线或中文'); return;
+      this.msg('同步码需为 4-64 位字母、数字、下划线、横线或中文'); return false;
     }
     this.busy=true;
-    document.getElementById('syncLoginBtn').disabled=true;
+    const loginBtn=document.getElementById('syncLoginBtn'); if(loginBtn)loginBtn.disabled=true;
     this.msg('正在连接云端…');
+    let ok=false;
     try{
       // 先探测云端是否已有该同步码的数据
       const res=await fetch(this.apiUrl('?code='+encodeURIComponent(code)));
       const j=await res.json();
-      if(!j.ok){ this.msg(j.error||'连接失败，请稍后重试'); return; }
+      if(!j.ok){ this.msg(j.error||'连接失败，请稍后重试'); return false; }
 
       this.code=code;
       localStorage.setItem(SYNC_CODE_KEY, code);
@@ -585,12 +685,15 @@ const Sync = {
       }
       this.render();
       App.toast('跨设备同步已开启');
+      if(typeof MyVocab!=='undefined') MyVocab.pull();
+      ok=true;
     }catch(e){
       this.msg('连接失败：'+(e.message||'网络异常')+'（请确认已部署云函数）');
     }finally{
       this.busy=false;
       const btn=document.getElementById('syncLoginBtn'); if(btn)btn.disabled=false;
     }
+    return ok;
   },
 
   // 把云端数据合并进本地 state
@@ -727,7 +830,7 @@ const Content = {
     try{
       const c=JSON.parse(localStorage.getItem(CONTENT_CACHE_KEY)||'null');
       if(c && Array.isArray(c.words) && c.words.length){
-        window.WORD_DATA={words:c.words}; WORDS=c.words;
+        window.WORD_DATA={words:c.words};
         this.updatedAt=c.updatedAt||0;
       }
     }catch(e){}
@@ -736,23 +839,24 @@ const Content = {
       const res=await fetch(withShare(CONTENT_API),{cache:'no-store'});
       const j=await res.json();
       if(j.ok && j.exists && Array.isArray(j.data?.words) && j.data.words.length){
-        window.WORD_DATA={words:j.data.words}; WORDS=j.data.words;
+        window.WORD_DATA={words:j.data.words};
         this.updatedAt=j.updatedAt||0;
         localStorage.setItem(CONTENT_CACHE_KEY,JSON.stringify({words:j.data.words,updatedAt:this.updatedAt}));
         refreshWords();
       }
     }catch(e){}
-    this.wordCount=WORDS.length;
+    this.wordCount=(window.WORD_DATA?.words||[]).length;
   },
 
   render(){
     const ta=document.getElementById('contentJson');
     if(!ta)return;
-    if(!ta.value) ta.value=JSON.stringify({words:WORDS},null,1);
+    const base=window.WORD_DATA?.words||BUILTIN_WORDS;
+    if(!ta.value) ta.value=JSON.stringify({words:base},null,1);
     const meta=document.getElementById('contentMeta');
     if(meta) meta.textContent=this.updatedAt
-      ? ('云端更新：'+new Date(this.updatedAt).toLocaleString()+' · 当前 '+WORDS.length+' 词')
-      : ('内置词库 '+WORDS.length+' 词 · 尚未发布云端版本');
+      ? ('云端更新：'+new Date(this.updatedAt).toLocaleString()+' · 共享词库 '+base.length+' 词（我的词库另计）')
+      : ('内置词库 '+base.length+' 词 · 尚未发布云端版本');
     const key=document.getElementById('adminKey');
     if(key) key.value=localStorage.getItem(ADMIN_KEY_KEY)||'';
     const sel=document.getElementById('newUnit');
@@ -770,7 +874,7 @@ const Content = {
       if(!Array.isArray(words)||!words.length) throw new Error('缺少 words 数组');
       const bad=words.find(w=>!w||typeof w.word!=='string'||!w.word.trim());
       if(bad) throw new Error('存在缺少 word 字段的条目');
-      window.WORD_DATA={words}; WORDS=words; this.wordCount=words.length;
+      window.WORD_DATA={words}; this.wordCount=words.length;
       refreshWords();
       App.toast('已应用 '+words.length+' 词（仅本机预览，发布后所有设备生效）');
     }catch(e){ App.toast('JSON 格式错误：'+e.message); }
@@ -794,7 +898,7 @@ const Content = {
       });
       const j=await res.json();
       if(!j.ok){ App.toast('发布失败：'+(j.error||'未知错误')); return; }
-      window.WORD_DATA={words}; WORDS=words;
+      window.WORD_DATA={words};
       this.updatedAt=j.updatedAt||Date.now();
       localStorage.setItem(CONTENT_CACHE_KEY,JSON.stringify({words,updatedAt:this.updatedAt}));
       refreshWords(); this.render();
@@ -813,9 +917,9 @@ const Content = {
       });
       const j=await res.json();
       if(!j.ok){ App.toast('恢复失败：'+(j.error||'未知错误')); return; }
-      window.WORD_DATA={words:BUILTIN_WORDS}; WORDS=BUILTIN_WORDS; this.updatedAt=0;
+      window.WORD_DATA={words:BUILTIN_WORDS}; this.updatedAt=0;
       localStorage.removeItem(CONTENT_CACHE_KEY);
-      document.getElementById('contentJson').value=JSON.stringify({words:WORDS},null,1);
+      document.getElementById('contentJson').value=JSON.stringify({words:BUILTIN_WORDS},null,1);
       refreshWords(); this.render();
       App.toast('已恢复内置词库');
     }catch(e){ App.toast('恢复失败：网络异常'); }
@@ -850,18 +954,331 @@ const Content = {
     this.applyInput();
   },
 
-  // PWA 安装（Android/Chrome/Edge 桌面）
+  // PWA 安装：支持原生安装的浏览器走原生流程，其余弹分浏览器引导
   install(){
-    if(!this.installPrompt){ App.toast('请用浏览器菜单 →「添加到主屏幕 / 安装应用」'); return; }
-    this.installPrompt.prompt();
-    this.installPrompt.userChoice.then(()=>{ this.installPrompt=null; const b=document.getElementById('installBtn'); if(b)b.style.display='none'; });
+    if(this.installPrompt){
+      this.installPrompt.prompt();
+      this.installPrompt.userChoice.then(()=>{ this.installPrompt=null; document.getElementById('installModal').classList.remove('show'); });
+      return;
+    }
+    InstallGuide.open();
   },
   initInstall(){
+    const btn=document.getElementById('installBtn');
+    if(btn) btn.style.display='inline-flex';   // 所有浏览器都显示入口
     window.addEventListener('beforeinstallprompt',e=>{
       e.preventDefault(); this.installPrompt=e;
-      const b=document.getElementById('installBtn'); if(b)b.style.display='inline-flex';
+      if(btn){ btn.style.display='inline-flex'; btn.title='安装到手机或电脑'; }
     });
-    window.addEventListener('appinstalled',()=>{ const b=document.getElementById('installBtn'); if(b)b.style.display='none'; });
+    window.addEventListener('appinstalled',()=>{ this.installPrompt=null; if(btn)btn.style.display='none'; document.getElementById('installModal').classList.remove('show'); });
+  }
+};
+
+/* ==================== 我的词库：任何人都能批量导入自己的单词 ==================== */
+const VOCAB_API = 'api/vocab';
+const VOCAB_CACHE_KEY = 'shucizhan_my_vocab_v1';
+const MY_UNIT = '我的词库';
+
+function normalizeWord(w){
+  const s=x=>String(x==null?'':x).trim();
+  return {
+    word:s(w.word), phonetic:s(w.phonetic), pos:s(w.pos),
+    meaning:s(w.meaning||w.definition), definition:s(w.definition),
+    example:s(w.example), exampleCn:s(w.exampleCn),
+    unit:s(w.unit)||MY_UNIT, custom:true, source:'我的词库'
+  };
+}
+
+// 把整段粘贴文本解析成词条：支持 JSON、CSV、Tab 分隔、「单词 释义」等常见格式
+function parseWordText(text){
+  const raw=String(text||'').trim();
+  if(!raw) return [];
+  if(raw[0]==='[' || raw[0]==='{'){
+    try{
+      const obj=JSON.parse(raw);
+      const arr=Array.isArray(obj)?obj:(obj.words||[]);
+      if(Array.isArray(arr)) return arr.filter(w=>w&&typeof w.word==='string'&&w.word.trim()).map(normalizeWord);
+    }catch(e){ /* 不像 JSON，就按普通文本解析 */ }
+  }
+  let unit=MY_UNIT;
+  const out=[];
+  for(const rawLine of raw.split(/\r?\n/)){
+    let line=rawLine.trim();
+    if(!line || /^(\/\/|#释义|格式说明)/.test(line)) continue;
+    const head=line.match(/^\[(.{1,40})\]$/);
+    if(head){ unit=head[1].trim(); continue; }
+    line=line.replace(/^\s*(?:\d+[\.、)]|[-•*])\s*/,'');
+    if(!line) continue;
+
+    let word='', rest='', phonetic='';
+    const tab=line.indexOf('\t');
+    if(tab>0){
+      word=line.slice(0,tab);
+      const cols=line.slice(tab+1).split('\t');
+      rest=cols[0]||'';
+      if(/^[\/\[]/.test(cols[2]||'')) phonetic=cols[2].trim().replace(/^[\/\[]|[\/\]]$/g,'');
+    }else if(line.indexOf(',')>0 && line.split(',').length>=3 && !/[：:]/.test(line)){
+      const cols=line.split(',').map(s=>s.trim());
+      word=cols[0];
+      const phIdx=(cols[1] && !/[\u4e00-\u9fff]/.test(cols[1]) && cols[1].length<40) ? 1
+        : ((cols[2] && !/[\u4e00-\u9fff]/.test(cols[2]) && cols[2].length<40) ? 2 : -1);
+      rest=cols.slice(1).filter((_,i)=>i+1!==phIdx).join(' ');
+      if(phIdx>0) phonetic=cols[phIdx].replace(/^[\/\[]|[\/\]]$/g,'');
+    }else{
+      const sep=line.match(/^(.+?)\s*(?:\||｜|：|:|—|–|\s{2,}|，| - )\s*(.+)$/);
+      if(sep){ word=sep[1]; rest=sep[2]; }
+      else{
+        // 「abandon /əˈbændən/ v. 放弃」「look after 照顾」这类只有空格的格式
+        const s2=line.match(/^(.+?)\s+(?=(?:\/|\[|\b(?:n|v|vt|vi|adj|adv|prep|conj|pron|art|num|int)\.|[^\x00-\x7F]))(.+)$/);
+        if(s2){ word=s2[1]; rest=s2[2]; } else { word=line; rest=''; }
+      }
+    }
+    word=word.trim().replace(/^[\/\[]|[/\]]$/g,'');
+    if(!word) continue;
+    let meaning=rest.trim(), pos='';
+    if(!phonetic){
+      const pm=meaning.match(/[\/\[]\s*([^\/\]]{2,80}?)\s*[\/\]]/);
+      if(pm){ phonetic=pm[1].trim(); meaning=meaning.replace(pm[0],' ').trim(); }
+    }
+    const posm=meaning.match(/^\b(n|v|vt|vi|adj|adv|prep|conj|pron|art|num|int)\.\s*/i);
+    if(posm){ pos=posm[1].toLowerCase()+'.'; meaning=meaning.slice(posm[0].length); }
+    meaning=meaning.replace(/^[\s:：\-—,，|]+/,'').trim();
+    out.push(normalizeWord({word,phonetic,pos,meaning,unit}));
+  }
+  return out;
+}
+
+const MyVocab = {
+  words: [], updatedAt: 0, busy: false,
+
+  init(){
+    try{
+      const c=JSON.parse(localStorage.getItem(VOCAB_CACHE_KEY)||'null');
+      if(c && Array.isArray(c.words)){ this.words=c.words.map(normalizeWord); this.updatedAt=c.updatedAt||0; }
+    }catch(e){}
+    refreshWords();
+    if(Sync.code) this.pull();
+  },
+
+  saveLocal(){
+    localStorage.setItem(VOCAB_CACHE_KEY,JSON.stringify({words:this.words,updatedAt:this.updatedAt}));
+  },
+
+  async pull(){
+    if(!Sync.code || this.busy) return;
+    this.busy=true;
+    try{
+      const res=await fetch(withShare(VOCAB_API+'?code='+encodeURIComponent(Sync.code)),{cache:'no-store'});
+      const j=await res.json();
+      if(j.ok && j.exists && Array.isArray(j.words)){
+        const map=new Map();
+        this.words.forEach(w=>map.set(w.word.toLowerCase(),w));
+        j.words.map(normalizeWord).forEach(w=>map.set(w.word.toLowerCase(),w));
+        this.words=Array.from(map.values());
+        this.updatedAt=j.updatedAt||Date.now();
+        this.saveLocal(); refreshWords(); this.render();
+      }
+    }catch(e){} finally{ this.busy=false; }
+  },
+
+  async push(){
+    if(!Sync.code) return false;
+    try{
+      const res=await fetch(withShare(VOCAB_API),{
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({code:Sync.code,words:this.words,clientTime:Date.now(),mode:'replace'})
+      });
+      const j=await res.json();
+      if(j.ok){ this.updatedAt=j.updatedAt||Date.now(); this.saveLocal(); return true; }
+      App.toast('云端保存失败：'+(j.error||'未知错误')); return false;
+    }catch(e){ App.toast('云端保存失败：网络异常'); return false; }
+  },
+
+  render(){
+    const count=document.getElementById('myWordCount');
+    if(count) count.textContent=this.words.length;
+    const syncTip=document.getElementById('mySyncTip');
+    if(syncTip) syncTip.innerHTML=Sync.code
+      ? '☁️ 已连接同步码 <b>'+escapeHtml(Sync.code)+'</b>，导入的词会自动保存到云端，其他设备输入同一同步码即可看到。'
+      : '⚠️ 尚未开启同步。词会先保存在本机；点下方「开启同步」后即可跨设备使用你的词库。';
+    const list=document.getElementById('myWordList');
+    if(list){
+      if(!this.words.length){
+        list.innerHTML='<div class="my-empty">还没有自己的单词。点「📋 批量粘贴导入」，一次贴上几百个词也能秒速导入。</div>';
+      }else{
+        list.innerHTML=this.words.map((w,i)=>`<div class="my-word"><div class="my-word-main"><b>${escapeHtml(w.word)}</b> <span>${escapeHtml(w.phonetic)}</span> <em>${escapeHtml(w.pos)}</em><p>${escapeHtml(w.meaning||'（暂无释义）')}</p><small>${escapeHtml(w.unit)}</small></div><button class="btn btn-ghost btn-sm" onclick="MyVocab.remove(${i})">删除</button></div>`).join('');
+      }
+    }
+  },
+
+  openImport(){
+    const modal=document.getElementById('importModal'); if(!modal)return;
+    const code=document.getElementById('importSyncCode'); if(code) code.value=Sync.code;
+    const dl=document.getElementById('unitOptions');
+    if(dl) dl.innerHTML=[...new Set(UNIT_NAMES.concat(this.words.map(w=>w.unit)))].map(u=>`<option value="${escapeHtml(u)}"></option>`).join('');
+    const unit=document.getElementById('importUnit'); if(unit && !unit.value) unit.value=MY_UNIT;
+    modal.classList.add('show');
+    this.preview();
+    setTimeout(()=>document.getElementById('importText')?.focus(),80);
+  },
+  closeImport(){ const m=document.getElementById('importModal'); if(m)m.classList.remove('show'); },
+
+  preview(){
+    const box=document.getElementById('importPreview'); if(!box)return;
+    const words=parseWordText(document.getElementById('importText')?.value||'');
+    const unit=(document.getElementById('importUnit')?.value||'').trim()||MY_UNIT;
+    words.forEach(w=>{ if(!w.unit || w.unit===MY_UNIT) w.unit=unit; });
+    box.innerHTML= words.length
+      ? `<div class="import-count">识别到 <b>${words.length}</b> 个单词，将归入「${escapeHtml(unit)}」</div>`+
+        words.slice(0,12).map(w=>`<div class="import-row"><b>${escapeHtml(w.word)}</b><span>${escapeHtml(w.phonetic)}</span><span>${escapeHtml(w.pos)}</span><span>${escapeHtml(w.meaning||'—')}</span></div>`).join('')+
+        (words.length>12?`<div class="import-more">…还有 ${words.length-12} 个</div>`:'')
+      : '<div class="import-count muted">粘贴单词后这里会自动预览。每行一个词，支持「单词 释义」「单词,释义」「单词\t释义」和 JSON。</div>';
+    return words;
+  },
+
+  async confirmImport(){
+    const text=(document.getElementById('importText')?.value||'').trim();
+    if(!text){ App.toast('请先粘贴单词内容'); return; }
+    const words=parseWordText(text);
+    if(!words.length){ App.toast('没有识别到有效单词，请检查格式'); return; }
+    const unit=(document.getElementById('importUnit')?.value||'').trim()||MY_UNIT;
+    words.forEach(w=>{ if(!w.unit || w.unit===MY_UNIT) w.unit=unit; });
+
+    const code=(document.getElementById('importSyncCode')?.value||'').trim();
+    if(code && code!==Sync.code){
+      const ok=await Sync.connect(code);
+      if(!ok){ App.toast('同步码连接失败，词库未保存'); return; }
+    }
+    const append=document.getElementById('importModeAppend')?.checked !== false;
+    const map=new Map();
+    if(append) this.words.forEach(w=>map.set(w.word.toLowerCase(),w));
+    words.forEach(w=>map.set(w.word.toLowerCase(),w));
+    this.words=Array.from(map.values());
+
+    if(!UNIT_NAMES.includes(unit)) UNIT_NAMES.push(unit);
+    if(!state.settings.units.includes(unit)) state.settings.units.push(unit);
+    this.saveLocal(); save(); refreshWords(); this.render();
+    if(Sync.code) await this.push();
+    this.closeImport();
+    const ta=document.getElementById('importText'); if(ta)ta.value='';
+    App.toast('✅ 已导入 '+words.length+' 个单词'+(Sync.code?'并同步到云端':'（本机保存）'));
+  },
+
+  remove(i){
+    if(!confirm('删除「'+this.words[i].word+'」？')) return;
+    this.words.splice(i,1); this.saveLocal(); refreshWords(); this.render();
+    if(Sync.code) this.push();
+  },
+
+  async clear(){
+    if(!this.words.length){ App.toast('我的词库已是空的'); return; }
+    if(!confirm('确定清空我的词库全部 '+this.words.length+' 个单词吗？')) return;
+    this.words=[]; this.saveLocal(); refreshWords(); this.render();
+    if(Sync.code) await this.push();
+    App.toast('我的词库已清空');
+  },
+
+  exportMy(){
+    const blob=new Blob([JSON.stringify({words:this.words},null,2)],{type:'application/json'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+    a.download='书词斩_我的词库_'+todayStr()+'.json'; a.click();
+    App.toast('我的词库已导出');
+  },
+
+  importFile(input){
+    const f=input.files&&input.files[0]; if(!f)return;
+    const r=new FileReader();
+    r.onload=()=>{ const m=document.getElementById('importModal'); if(m)m.classList.add('show'); const ta=document.getElementById('importText'); if(ta)ta.value=String(r.result||''); this.preview(); };
+    r.readAsText(f); input.value='';
+  }
+};
+
+/* ==================== 添加到主屏幕：全浏览器引导 ==================== */
+const InstallGuide = {
+  detect(){
+    const ua = navigator.userAgent.toLowerCase();
+    if(/micromessenger/.test(ua)) return {name:'微信', steps:[
+      '点击右上角「···」按钮',
+      '选择「在浏览器中打开」',
+      '在浏览器中再点底部或顶部的「分享 / 菜单」',
+      '选择「添加到主屏幕」即可'
+    ], tip:'微信内置浏览器不提供直接添加入口，必须先跳转到系统浏览器。'};
+    if(/qq\//.test(ua)||/qqbrowser/.test(ua)) return {name:'QQ 浏览器', steps:[
+      '点击底部中间的「菜单」按钮',
+      '找到「添加到桌面 / 添加到主屏幕」',
+      '确认后桌面会出现「书词斩」图标'
+    ], tip:'部分版本叫「发送到桌面」，位置相同。'};
+    if(/huawei|honor|emui|harmony|hbpc/.test(ua)) return {name:'华为浏览器', steps:[
+      '点击底部中间的「菜单」按钮',
+      '选择「添加到桌面」',
+      '按提示确认，即可在桌面看到图标'
+    ], tip:'若提示需要权限，请允许浏览器创建桌面快捷方式。'};
+    if(/ucbrowser|uc web|quark/.test(ua)) return {name:'UC / 夸克浏览器', steps:[
+      '点击底部「菜单」按钮',
+      '选择「添加到桌面 / 主屏幕」',
+      '确认即可'
+    ], tip:''};
+    if(/weibo|douyin|baiduboxapp|alipay|dingtalk|feishu|toutiao/.test(ua)) return {name:'当前 App 内置浏览器', steps:[
+      '点击右上角「···」或「分享」',
+      '选择「在浏览器中打开」',
+      '在浏览器菜单里选「添加到主屏幕」'
+    ], tip:'App 内置浏览器通常不支持直接安装，需先跳转到系统浏览器。'};
+    if(/iphone|ipad|ipod/.test(ua)) return {name:'Safari（iPhone / iPad）', steps:[
+      '点击底部中间的「分享」按钮（方框向上箭头）',
+      '向下滑动，选择「添加到主屏幕」',
+      '右上角点「添加」即可'
+    ], tip:'必须使用 Safari 打开链接；微信里请先选「在 Safari 中打开」。'};
+    if(/firefox|fxios/.test(ua)) return {name:'Firefox', steps:[
+      '点击右上角「菜单」',
+      '选择「安装应用 / 添加到主屏幕」',
+      '确认即可'
+    ], tip:''};
+    return {name:'Chrome / Edge 等浏览器', steps:[
+      '点击地址栏右侧的安装图标（⊕ 或 显示器图标）',
+      '或点击右上角「⋮」菜单 →「安装应用 / 添加到主屏幕」',
+      '确认后即可像 App 一样全屏使用'
+    ], tip:'桌面版 Chrome / Edge 也可以用同样方式安装到开始菜单或桌面。'};
+  },
+  open(){
+    const g=this.detect();
+    const box=document.getElementById('installBody');
+    if(!box) return;
+    box.innerHTML='<p class="muted">检测到你正在使用 <b>'+escapeHtml(g.name)+'</b>，按下面步骤即可把「书词斩」放到桌面，像 App 一样打开：</p>'+
+      '<ol class="guide-steps">'+g.steps.map((s,i)=>'<li><span>'+(i+1)+'</span>'+escapeHtml(s)+'</li>').join('')+'</ol>'+
+      (g.tip?'<div class="guide-tip">💡 '+escapeHtml(g.tip)+'</div>':'')+
+      '<div class="guide-quick">'+
+        '<div class="guide-quick-title">🔊 发音方式 <small>切换后会自动同步到你的其它设备</small></div>'+
+        '<div class="tts-modes guide-tts">'+
+          '<button data-tts-mode="auto" onclick="App.setTtsMode(\'auto\')">自动</button>'+
+          '<button data-tts-mode="online" onclick="App.setTtsMode(\'online\')">在线</button>'+
+          '<button data-tts-mode="local" onclick="App.setTtsMode(\'local\')">本地</button>'+
+        '</div>'+
+        '<p class="guide-quick-hint">在微信、QQ、抖音等 App 内打开时推荐选「在线」，发音走网络音频，兼容性最好。</p>'+
+        '<button class="btn btn-primary guide-install-btn" onclick="InstallGuide.quickInstall()">📲 一键添加 / 同步到桌面</button>'+
+      '</div>';
+    document.querySelectorAll('#installBody [data-tts-mode]').forEach(b=>b.classList.toggle('active',b.dataset.ttsMode===(state.settings.ttsMode||'auto')));
+    const nb=document.getElementById('installNativeBtn'); if(nb) nb.style.display=Content.installPrompt?'inline-flex':'none';
+    document.getElementById('installModal').classList.add('show');
+  },
+  // 一键安装：原生安装可用就直接安装；App 内浏览器复制网址让用户粘到系统浏览器
+  quickInstall(){
+    if(Content.installPrompt){ Content.install(); return; }
+    const ua=navigator.userAgent.toLowerCase();
+    const inApp=/micromessenger|qq\/|qqbrowser|weibo|douyin|baiduboxapp|alipay|dingtalk|feishu|toutiao|ucbrowser|uc web|quark/.test(ua);
+    if(inApp){
+      const url=location.href;
+      const done=()=>App.toast('链接已复制，请粘贴到系统浏览器打开后安装');
+      const fallbackCopy=()=>{
+        const ta=document.createElement('textarea'); ta.value=url; ta.style.position='fixed'; ta.style.opacity='0';
+        document.body.appendChild(ta); ta.select();
+        try{ document.execCommand('copy'); done(); }catch(e){ App.toast('请点右上角「···」选择「在浏览器中打开」'); }
+        document.body.removeChild(ta);
+      };
+      if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done).catch(fallbackCopy);
+      else fallbackCopy();
+      return;
+    }
+    App.toast('请按上面步骤添加到桌面');
   }
 };
 
@@ -887,6 +1304,7 @@ document.addEventListener('keydown',e=>{
 App.renderHome();
 App.renderSettings();
 Sync.init();
+MyVocab.init();
 Content.initInstall();
 Content.init();
 document.getElementById('soundToggle').classList.toggle('off',!state.settings.sound);

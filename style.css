@@ -398,7 +398,7 @@ kbd{background:#e8eef0;border:1px solid #d5dfe3;border-radius:4px;padding:1px 6p
     background:#fff;border-top:1px solid var(--line);
     z-index:60;justify-content:space-around;align-items:center;
   }
-  .bottom-nav button{display:flex;flex-direction:column;align-items:center;font-size:10px;color:var(--muted);gap:2px;min-width:56px;min-height:48px;justify-content:center;-webkit-tap-highlight-color:transparent;}
+  .bottom-nav button{display:flex;flex-direction:column;align-items:center;font-size:9px;color:var(--muted);gap:2px;min-width:0;padding:0 4px;min-height:48px;justify-content:center;-webkit-tap-highlight-color:transparent;}
   .bottom-nav button span{font-size:19px;}
   .bottom-nav button.active{color:var(--green);font-weight:700;}
   .kbd-tip{display:none;}
@@ -456,3 +456,63 @@ kbd{background:#e8eef0;border:1px solid #d5dfe3;border-radius:4px;padding:1px 6p
   .admin-key-row label{width:100%;}
   #installBtn{padding:6px 9px;font-size:12px;}
 }
+
+/* ============ 我的词库 / 批量导入弹窗 ============ */
+.mine-card{padding:20px 22px;margin-bottom:16px;}
+.mine-card .section-head{margin-bottom:12px;}
+.mine-card .muted{font-size:13px;line-height:1.7;margin:0 0 14px;}
+.my-empty{padding:26px 14px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--line);border-radius:12px;}
+.my-word{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);}
+.my-word:last-child{border-bottom:none;}
+.my-word-main{flex:1;min-width:0;}
+.my-word-main b{font-size:16px;}
+.my-word-main span{font-size:12px;color:var(--muted);margin-left:6px;}
+.my-word-main em{font-size:11px;color:var(--green);font-style:normal;margin-left:4px;}
+.my-word-main p{margin:4px 0;font-size:13px;color:#37474f;word-break:break-word;}
+.my-word-main small{font-size:11px;color:var(--muted);}
+.modal-mask{display:none;position:fixed;inset:0;background:rgba(8,22,30,.62);z-index:200;align-items:center;justify-content:center;padding:16px;}
+.modal-mask.show{display:flex;}
+.modal{width:min(680px,100%);max-height:88vh;display:flex;flex-direction:column;background:#fff;border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.28);overflow:hidden;}
+.modal-head{display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--line);}
+.modal-head h3{font-size:18px;margin:0;}
+.modal-body{padding:18px 22px;overflow:auto;}
+.modal-body>p.muted{font-size:12px;line-height:1.9;margin:0 0 12px;}
+.modal-body code{background:#f1f5f7;padding:1px 5px;border-radius:4px;font-size:11px;}
+.modal .content-json{height:210px;margin-bottom:14px;}
+.import-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;}
+.import-opts label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--muted);}
+.import-opts .search-input{width:100%;min-width:0;}
+.import-opts .import-check{flex-direction:row;align-items:center;grid-column:1/-1;font-weight:500;}
+.import-preview{border:1px solid var(--line);border-radius:12px;padding:10px 12px;max-height:210px;overflow:auto;background:#fbfcfd;}
+.import-count{font-size:13px;font-weight:600;margin-bottom:8px;}
+.import-row{display:grid;grid-template-columns:1.1fr .8fr .4fr 1.6fr;gap:8px;font-size:12px;padding:6px 0;border-top:1px solid var(--line);color:#37474f;}
+.import-row b{color:#162b38;}
+.import-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.import-more{font-size:12px;color:var(--muted);padding-top:8px;}
+.modal-foot{display:flex;justify-content:flex-end;gap:10px;padding:14px 22px;border-top:1px solid var(--line);}
+@media (max-width:600px){
+  .mine-card{padding:16px;}
+  .modal{padding:0;max-height:94vh;}
+  .modal-head,.modal-body,.modal-foot{padding:14px 16px;}
+  .import-opts{grid-template-columns:1fr;}
+  .import-row{grid-template-columns:1fr 1fr;}
+  .hero-actions .btn{flex:1 1 auto;}
+}
+
+/* ============ 发音方式切换 ============ */
+.tts-modes{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fbfcfd;}
+.tts-modes button{border:0;background:transparent;padding:7px 13px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;transition:.15s;}
+.tts-modes button+button{border-left:1px solid var(--line);}
+.tts-modes button.active{background:var(--green);color:#fff;}
+
+/* ============ 添加到主屏幕引导 ============ */
+.guide-steps{list-style:none;margin:14px 0 6px;padding:0;counter-reset:g;}
+.guide-steps li{position:relative;padding:10px 10px 10px 44px;margin-bottom:8px;background:#f6fafb;border-radius:10px;font-size:14px;line-height:1.6;color:#243746;}
+.guide-steps li span{position:absolute;left:10px;top:10px;width:24px;height:24px;border-radius:50%;background:var(--green);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;}
+.guide-tip{margin-top:12px;padding:10px 12px;background:#fff8e8;border:1px solid #f5e2b0;border-radius:10px;font-size:12px;line-height:1.7;color:#8a6420;}
+.guide-quick{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,#f7fbfc,#fff);}
+.guide-quick-title{font-size:14px;font-weight:700;color:#243746;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;}
+.guide-quick-title small{font-size:11px;font-weight:500;color:var(--muted);}
+.guide-tts{margin-top:10px;}
+.guide-quick-hint{margin:10px 0 12px;font-size:12px;line-height:1.6;color:var(--muted);}
+.guide-install-btn{width:100%;justify-content:center;}
