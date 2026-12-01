@@ -1,0 +1,697 @@
+/* ==================== 单词斩 App ==================== */
+'use strict';
+
+const WORDS = window.WORD_DATA.words;
+const UNIT_NAMES = ['Unit 1','Unit 2','Unit 3','Unit 4','Unit 5','Unit 6'];
+const LS_KEY = 'danwords_v1';
+const DAY = 86400000;
+// 艾宾浩斯间隔（天）：不认识→10分钟, 有印象→1天, 认识→按等级递增
+const INTERVALS = [1, 2, 4, 7, 15, 30, 60, 120];
+const LEVEL_NAMES = ['新词','1天','2天','4天','7天','15天','30天','已掌握'];
+
+const defaultState = () => ({
+  settings: { dailyGoal: 20, rate: 0.9, sound: true, units: UNIT_NAMES.slice() },
+  // word -> {level, due, seen, correct, wrong, starred, last}
+  prog: {},
+  // 'YYYY-MM-DD' -> {learned:0, quiz:0, correct:0}
+  history: {},
+  lastStudyDate: ''
+});
+
+let state = load();
+let session = { queue: [], idx: 0, todayNew: 0,Reviewed:0 };
+let quiz = { active:false, mode:'', list:[], idx:0, correct:0, answered:false };
+let bookPage = 0, bookPageSize = 12;
+
+function load(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(!raw) return defaultState();
+    const s = JSON.parse(raw);
+    const d = defaultState();
+    s.settings = Object.assign(d.settings, s.settings||{});
+    s.prog = s.prog || {}; s.history = s.history || {};
+    return s;
+  }catch(e){ return defaultState(); }
+}
+function save(){
+  localStorage.setItem(LS_KEY, JSON.stringify(state));
+  if(Sync.code){ clearTimeout(save._t); save._t=setTimeout(()=>Sync.upload(true),1500); }
+}
+function todayStr(d=new Date()){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function getToday(){ const k=todayStr(); if(!state.history[k]) state.history[k]={learned:0,quiz:0,correct:0}; return state.history[k]; }
+function activeWords(){ return WORDS.filter(w=>state.settings.units.includes(w.unit)); }
+function getProg(w){ return state.prog[w] || null; }
+function ensureProg(w){ if(!state.prog[w]) state.prog[w]={level:0,due:0,seen:0,correct:0,wrong:0,starred:false,last:0}; return state.prog[w]; }
+function isMastered(w){ const p=getProg(w); return p && p.level>=7; }
+function dueWords(){ const now=Date.now(); return activeWords().filter(w=>{const p=getProg(w); return p && p.seen>0 && p.due<=now && !isMastered(w);}); }
+function newWords(){ return activeWords().filter(w=>!getProg(w)); }
+function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+function sample(arr,n){ return shuffle(arr.slice()).slice(0,n); }
+function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+/* ==================== 发音 ==================== */
+let voices = [];
+function loadVoices(){ voices = speechSynthesis.getVoices().filter(v=>/en/i.test(v.lang)); }
+if('speechSynthesis' in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function speak(word, rate){
+  if(!state.settings.sound) return;
+  if(!('speechSynthesis' in window)){ App.toast('当前浏览器不支持语音朗读'); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(word);
+  u.lang = 'en-US'; u.rate = rate || state.settings.rate; u.pitch = 1;
+  const v = voices.find(v=>/en[-_]US/i.test(v.lang)) || voices[0];
+  if(v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+
+/* ==================== App 控制器 ==================== */
+const App = {
+  toast(msg){
+    const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show');
+    clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2200);
+  },
+  go(page){
+    document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+    document.getElementById('page-'+page).classList.add('active');
+    document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.toggle('active', b.dataset.page===page));
+    if(page==='home') this.renderHome();
+    if(page==='review') this.renderReview();
+    if(page==='book') this.renderBook();
+    if(page==='stats') this.renderStats();
+    if(page==='settings') this.renderSettings();
+    if(page==='sync') Sync.render();
+    if(page==='quiz' && !quiz.active){ /* 保留模式选择界面 */ }
+    window.scrollTo({top:0,behavior:'smooth'});
+  },
+  toggleSound(){
+    state.settings.sound=!state.settings.sound; save();
+    document.getElementById('soundToggle').classList.toggle('off',!state.settings.sound);
+    this.toast(state.settings.sound?'🔊 发音已开启':'🔇 发音已关闭');
+  },
+
+  /* ---------- 首页 ---------- */
+  renderHome(){
+    const aw=activeWords();
+    const learned=aw.filter(w=>getProg(w)&&getProg(w).seen>0).length;
+    const mastered=aw.filter(w=>isMastered(w)).length;
+    const due=dueWords().length;
+    let totalQ=0,totalC=0;
+    Object.values(state.history).forEach(h=>{totalQ+=h.quiz||0;totalC+=h.correct||0;});
+    const rate=totalQ?Math.round(totalC/totalQ*100):0;
+    const t=getToday().learned, goal=state.settings.dailyGoal;
+    document.getElementById('ringNum').textContent=t;
+    document.getElementById('ringGoal').textContent='/ '+goal+' 词';
+    const pct=Math.min(1,t/goal);
+    document.getElementById('ringFg').style.strokeDashoffset = 326.7*(1-pct);
+    document.getElementById('statTotal').textContent=learned;
+    document.getElementById('statMastered').textContent=mastered;
+    document.getElementById('statDue').textContent=due;
+    document.getElementById('statRate').textContent=rate+'%';
+    document.getElementById('topStreak').textContent=this.calcStreak();
+    document.getElementById('totalWords').textContent=WORDS.length;
+    document.getElementById('heroTitle').textContent = t>=goal ? '🎉 今日目标已达成，太棒了！' : (learned===0?'准备好了吗？开始今天的单词之旅':'继续加油，保持学习的节奏！');
+    document.getElementById('heroSub').textContent = t>=goal ? '可以选择测试或复习来巩固记忆。' : `今日已学 ${t} / ${goal} 词，还有 ${due} 个词等待复习。`;
+
+    // 单元卡片
+    const grid=document.getElementById('unitGrid');
+    grid.innerHTML=UNIT_NAMES.map(u=>{
+      const all=WORDS.filter(w=>w.unit===u);
+      const m=all.filter(w=>isMastered(w)).length;
+      const sel=state.settings.units.includes(u);
+      return `<div class="unit-card ${sel?'selected':''}" onclick="App.toggleUnit('${u}')">
+        <div class="u-top"><span class="u-name">${u}</span><span class="u-check">${sel?'✓':''}</span></div>
+        <div class="u-meta">${all.length} 个核心词汇</div>
+        <div class="u-bar"><div style="width:${all.length?m/all.length*100:0}%"></div></div>
+        <span class="u-count">已掌握 ${m} / ${all.length}</span>
+      </div>`;
+    }).join('');
+  },
+  toggleUnit(u){
+    const i=state.settings.units.indexOf(u);
+    if(i>=0){ if(state.settings.units.length<=1){this.toast('至少保留一个单元');return;} state.settings.units.splice(i,1); }
+    else state.settings.units.push(u);
+    save(); this.renderHome();
+  },
+
+  /* ---------- 学习卡片 ---------- */
+  startStudy(forceReview){
+    let queue;
+    if(forceReview){
+      queue = shuffle(dueWords()).slice(0,30);
+      if(!queue.length){ this.toast('暂时没有需要复习的单词'); return; }
+      session.isReview=true;
+    }else{
+      // 优先复习到期词，再补充新词，达到每日目标
+      const due=shuffle(dueWords()).slice(0,Math.ceil(state.settings.dailyGoal*0.4));
+      const remain=Math.max(0,state.settings.dailyGoal-due.length);
+      const nw=shuffle(newWords()).slice(0,remain);
+      queue=shuffle(due.concat(nw));
+      if(!queue.length){ this.toast('今日任务已完成！可以去复习或测试'); this.go('home'); return; }
+      session.isReview=false;
+    }
+    session.queue=queue; session.idx=0; session.round=0; session.wrongAgain=[];
+    this.go('study');
+    this.showCard();
+  },
+  showCard(){
+    if(session.idx>=session.queue.length){
+      // 若有重来的词，追加一轮
+      if(session.wrongAgain.length && session.round<2){
+        session.queue=shuffle(session.wrongAgain); session.wrongAgain=[];
+        session.idx=0; session.round++;
+        this.toast('再巩固一下刚才不认识的词');
+      }else{
+        this.finishStudy(); return;
+      }
+    }
+    const w=session.queue[session.idx];
+    session.current=w;
+    const card=document.getElementById('flashcard');
+    card.classList.remove('flipped');
+    document.getElementById('fcWord').textContent=w.word;
+    document.getElementById('fcBackWord').textContent=w.word;
+    document.getElementById('fcLetter').textContent=w.word.charAt(0).toUpperCase();
+    document.getElementById('fcPhonetic').textContent=w.phonetic||'';
+    document.getElementById('fcUnit').textContent=w.unit;
+    document.getElementById('fcUnitBack').textContent=w.unit;
+    document.getElementById('fcPos').textContent=w.pos||'';
+    document.getElementById('fcMeaning').textContent=w.meaning||w.definition||'';
+    document.getElementById('fcDef').textContent=w.definition||'';
+    const p=getProg(w.word);
+    document.getElementById('fcStar').textContent=(p&&p.starred)?'★':'☆';
+    document.getElementById('studyBar').style.width=(session.idx/session.queue.length*100)+'%';
+    document.getElementById('studyCount').textContent=(session.idx+1)+' / '+session.queue.length;
+    document.getElementById('gradeControls').classList.remove('show');
+    document.getElementById('flipControls').classList.remove('hide');
+    this.speakCurrent();
+  },
+  flipCard(){
+    const card=document.getElementById('flashcard');
+    card.classList.toggle('flipped');
+    if(card.classList.contains('flipped')){
+      document.getElementById('gradeControls').classList.add('show');
+      document.getElementById('flipControls').classList.add('hide');
+    }else{
+      document.getElementById('gradeControls').classList.remove('show');
+      document.getElementById('flipControls').classList.remove('hide');
+    }
+  },
+  speakCurrent(){ if(session.current) speak(session.current.word); },
+  toggleStar(){
+    if(!session.current) return;
+    const p=ensureProg(session.current.word); p.starred=!p.starred; save();
+    document.getElementById('fcStar').textContent=p.starred?'★':'☆';
+    this.toast(p.starred?'已加入收藏 ⭐':'已取消收藏');
+  },
+  grade(g){
+    const w=session.current; if(!w) return;
+    const p=ensureProg(w.word);
+    p.seen++; p.last=Date.now();
+    const t=getToday();
+    if(g===0){ // 不认识
+      p.level=0; p.wrong++; p.due=Date.now()+10*60000;
+      session.wrongAgain.push(w);
+      t.learned++;
+    }else if(g===1){ // 有印象
+      p.level=Math.max(1,Math.min(p.level,2)); p.due=Date.now()+DAY;
+      p.correct++; t.learned++;
+    }else{ // 认识
+      p.level=Math.min(7,p.level+1);
+      p.due=Date.now()+INTERVALS[Math.min(p.level,INTERVALS.length-1)]*DAY;
+      p.correct++; t.learned++;
+    }
+    save();
+    session.idx++;
+    this.showCard();
+  },
+  finishStudy(){
+    const learned=getToday().learned;
+    this.go('home');
+    this.toast(`🎉 完成学习！今日已学 ${learned} 词`);
+  },
+
+  /* ---------- 测试 ---------- */
+  startQuiz(mode){
+    const pool=activeWords().filter(w=>getProg(w)&&getProg(w).seen>0);
+    const source = pool.length>=8 ? pool : activeWords();
+    if(source.length<4){ this.toast('词库不足，至少需要4个单词'); return; }
+    const list=sample(source,Math.min(10,source.length));
+    quiz={active:true,mode,list,idx:0,correct:0,answered:false};
+    document.getElementById('quizModes').style.display='none';
+    document.getElementById('quizBody').style.display='block';
+    document.getElementById('quizResult').style.display='none';
+    this.showQuestion();
+  },
+  quitQuiz(){
+    quiz.active=false;
+    document.getElementById('quizModes').style.display='grid';
+    document.getElementById('quizBody').style.display='none';
+    document.getElementById('quizResult').style.display='none';
+  },
+  showQuestion(){
+    const w=quiz.list[quiz.idx]; quiz.answered=false; quiz.current=w;
+    const mode=quiz.mode;
+    const names={en2cn:'看词选义',cn2en:'看义选词',listen:'听音辨义',spell:'拼写测试'};
+    document.getElementById('quizBadge').textContent=names[mode];
+    document.getElementById('quizIdx').textContent=quiz.idx+1;
+    document.getElementById('quizTotal').textContent=quiz.list.length;
+    document.getElementById('quizBar').style.width=(quiz.idx/quiz.list.length*100)+'%';
+    document.getElementById('quizFeedback').innerHTML='';
+    document.getElementById('quizFeedback').className='quiz-feedback';
+    const q=document.getElementById('quizQuestion');
+    const opts=document.getElementById('quizOptions');
+    const footer=document.getElementById('quizFooter');
+
+    if(mode==='spell'){
+      q.className='quiz-question cn';
+      q.innerHTML=escapeHtml(w.meaning.split('；')[0])+`<span class="q-pos">${escapeHtml(w.pos)} · ${escapeHtml(w.phonetic)}</span>`;
+      const letters=w.word.replace(/[^a-zA-Z]/g,'');
+      const hint=letters? letters.charAt(0)+' '.repeat(Math.max(0,letters.length-2))+letters.charAt(letters.length-1):'';
+      opts.innerHTML=`<div class="spell-hint">${escapeHtml(hint)}</div><input id="spellInput" class="spell-input" placeholder="输入单词后按回车" autocomplete="off" autocapitalize="off">`;
+      footer.innerHTML='<button class="btn btn-primary" onclick="App.checkSpell()">提交答案</button>';
+      setTimeout(()=>{const i=document.getElementById('spellInput'); if(i){i.focus();i.onkeydown=e=>{if(e.key==='Enter')App.checkSpell();};}},50);
+      return;
+    }
+    if(mode==='listen'){
+      q.className='quiz-question';
+      q.innerHTML='<button class="listen-btn" onclick="App.replayQuizWord()">🔊 点击播放发音</button>';
+      setTimeout(()=>speak(w.word),150);
+    }else if(mode==='en2cn'){
+      q.className='quiz-question'; q.textContent=w.word;
+    }else{
+      q.className='quiz-question cn'; q.innerHTML=escapeHtml(w.meaning.split('；')[0])+`<span class="q-pos">${escapeHtml(w.pos)}</span>`;
+    }
+    // 生成选项：确保干扰项与正确答案不重复，避免歧义
+    const head = x => (x.meaning||'').split('；')[0].trim();
+    const correctAns = (mode==='en2cn'||mode==='listen') ? head(w) : w.word;
+    const pool = activeWords().filter(x=>x.word!==w.word);
+    const distractors=[];
+    for(const x of shuffle(pool)){
+      const cand = (mode==='en2cn'||mode==='listen') ? head(x) : x.word;
+      if(cand && cand!==correctAns && !distractors.includes(cand)) distractors.push(cand);
+      if(distractors.length>=3) break;
+    }
+    const answers=sample([correctAns].concat(distractors));
+    opts.innerHTML=answers.map((a,i)=>`<button class="opt" data-val="${escapeHtml(a)}" onclick="App.checkOpt(this)"><span class="opt-key">${'ABCD'[i]}</span><span>${escapeHtml(a)}</span></button>`).join('');
+    footer.innerHTML='';
+  },
+  replayQuizWord(){ if(quiz.current) speak(quiz.current.word); },
+  checkOpt(btn){
+    if(quiz.answered) return; quiz.answered=true;
+    const w=quiz.current;
+    const correctAns = (quiz.mode==='en2cn'||quiz.mode==='listen') ? (w.meaning||'').split('；')[0].trim() : w.word;
+    const chosen=btn.dataset.val;
+    const ok=chosen===correctAns;
+    document.querySelectorAll('.opt').forEach(o=>{
+      o.classList.add('disabled');
+      if(o.dataset.val===correctAns) o.classList.add('correct');
+    });
+    if(!ok) btn.classList.add('wrong');
+    this.feedback(ok,w);
+  },
+  checkSpell(){
+    if(quiz.answered) return; quiz.answered=true;
+    const w=quiz.current;
+    const input=document.getElementById('spellInput');
+    const val=(input.value||'').trim().toLowerCase();
+    const ok=val===w.word.toLowerCase();
+    input.style.borderColor=ok?'var(--green)':'var(--red)';
+    input.disabled=true;
+    this.feedback(ok,w);
+  },
+  feedback(ok,w){
+    const p=ensureProg(w.word); p.seen++; p.last=Date.now();
+    if(ok){ quiz.correct++; p.correct++; if(p.level<7)p.level++; }
+    else { p.wrong++; p.level=Math.max(0,p.level-1); p.due=Date.now()+DAY; }
+    p.due=ok?Date.now()+INTERVALS[Math.min(p.level,INTERVALS.length-1)]*DAY:Date.now()+60000;
+    save();
+    const t=getToday(); t.quiz++; if(ok)t.correct++; save();
+    const fb=document.getElementById('quizFeedback');
+    fb.className='quiz-feedback '+(ok?'good':'bad');
+    fb.innerHTML=(ok?'✓ 回答正确！':'✗ 回答错误')+`<span class="fb-detail">${escapeHtml(w.word)} ${escapeHtml(w.phonetic)} — ${escapeHtml(w.meaning)}</span>`;
+    document.getElementById('quizFooter').innerHTML=`<button class="btn btn-primary" onclick="App.nextQuestion()">${quiz.idx===quiz.list.length-1?'查看结果 →':'下一题 →'}</button>`;
+    speak(w.word);
+  },
+  nextQuestion(){
+    quiz.idx++;
+    if(quiz.idx>=quiz.list.length){ this.showQuizResult(); }
+    else this.showQuestion();
+  },
+  showQuizResult(){
+    document.getElementById('quizBody').style.display='none';
+    const r=document.getElementById('quizResult'); r.style.display='block';
+    const pct=Math.round(quiz.correct/quiz.list.length*100);
+    const emoji=pct>=90?'🏆':pct>=70?'👍':pct>=50?'💪':'📚';
+    r.innerHTML=`<div style="font-size:48px">${emoji}</div><div class="score">${pct}%</div>
+      <h3>${pct>=90?'太厉害了！':pct>=70?'表现不错！':pct>=50?'继续加油！':'还需要多练习'}</h3>
+      <div class="result-detail">答对 ${quiz.correct} / ${quiz.list.length} 题 · 结果已计入学习统计</div>
+      <div><button class="btn btn-ghost" onclick="App.quitQuiz()">返回</button><button class="btn btn-primary" onclick="App.startQuiz('${quiz.mode}')">再来一组</button></div>`;
+    quiz.active=false;
+  },
+
+  /* ---------- 复习 ---------- */
+  renderReview(){
+    const due=dueWords();
+    const now=Date.now();
+    const soon=activeWords().filter(w=>{const p=getProg(w);return p&&p.due>now&&p.due<=now+DAY&&!isMastered(w);});
+    const mastered=activeWords().filter(w=>isMastered(w)).length;
+    document.getElementById('reviewDue').textContent=due.length;
+    document.getElementById('reviewSoon').textContent=soon.length;
+    document.getElementById('reviewMastered').textContent=mastered;
+    const counts=new Array(8).fill(0);
+    activeWords().forEach(w=>{const p=getProg(w); if(p&&p.seen) counts[Math.min(7,p.level)]++;});
+    const max=Math.max(1,...counts);
+    document.getElementById('levelBars').innerHTML=LEVEL_NAMES.map((n,i)=>`<div class="level-row"><span class="lname">${n}</span><div class="lbar"><div style="width:${counts[i]/max*100}%"></div></div><span class="lnum">${counts[i]}</span></div>`).join('');
+    document.getElementById('tomorrowList').innerHTML=soon.length?soon.slice(0,30).map(w=>`<span class="mini-chip"><b>${escapeHtml(w.word)}</b> ${escapeHtml(w.meaning.split('；')[0])}</span>`).join(''):'<span class="muted">暂无</span>';
+  },
+  startReview(){ this.startStudy(true); },
+
+  /* ---------- 单词本 ---------- */
+  renderBook(){
+    const kw=(document.getElementById('searchInput').value||'').toLowerCase().trim();
+    const filter=document.getElementById('bookFilter').value;
+    const unit=document.getElementById('bookUnit').value;
+    let list=WORDS.filter(w=>{
+      if(unit!=='all'&&w.unit!==unit)return false;
+      if(kw && !(w.word.toLowerCase().includes(kw)||w.meaning.toLowerCase().includes(kw)||w.definition.toLowerCase().includes(kw)))return false;
+      const p=getProg(w.word);
+      if(filter==='starred')return p&&p.starred;
+      if(filter==='mastered')return isMastered(w.word);
+      if(filter==='learning')return p&&p.seen>0&&!isMastered(w.word);
+      if(filter==='new')return !p;
+      return true;
+    });
+    document.getElementById('bookCount').textContent=`共 ${list.length} 词`;
+    const pages=Math.max(1,Math.ceil(list.length/bookPageSize));
+    if(bookPage>=pages)bookPage=pages-1;
+    const slice=list.slice(bookPage*bookPageSize,(bookPage+1)*bookPageSize);
+    document.getElementById('wordList').innerHTML=slice.length?slice.map(w=>{
+      const p=getProg(w.word);
+      let status='new',stxt='未学习';
+      if(p&&p.seen>0){ if(isMastered(w.word)){status='mastered';stxt='已掌握';}else{status='learning';stxt='学习中';} }
+      return `<div class="word-item">
+        <span class="wi-star ${p&&p.starred?'on':''}" onclick="App.starWord('${escapeHtml(w.word)}')">${p&&p.starred?'★':'☆'}</span>
+        <div class="wi-main"><div class="wi-word">${escapeHtml(w.word)}<span class="wi-phonetic">${escapeHtml(w.phonetic)}</span></div><div class="wi-meaning">${escapeHtml(w.meaning)}</div></div>
+        <span class="wi-unit">${w.unit}</span><span class="wi-status ${status}">${stxt}</span>
+        <span class="wi-speak" onclick="speak('${escapeHtml(w.word)}')">🔊</span>
+      </div>`;
+    }).join(''):'<div class="card" style="text-align:center;color:var(--muted)">没有找到符合条件的单词</div>';
+    // 分页
+    let pg='';
+    pg+=`<button ${bookPage===0?'disabled':''} onclick="App.bookGo(${bookPage-1})">←</button>`;
+    for(let i=0;i<pages;i++){
+      if(pages>9 && i>1 && i<pages-2 && Math.abs(i-bookPage)>1){ if(i===2||i===pages-3)pg+='<button disabled>…</button>'; continue; }
+      pg+=`<button class="${i===bookPage?'active':''}" onclick="App.bookGo(${i})">${i+1}</button>`;
+    }
+    pg+=`<button ${bookPage===pages-1?'disabled':''} onclick="App.bookGo(${bookPage+1})">→</button>`;
+    document.getElementById('pagination').innerHTML=pg;
+  },
+  bookGo(p){ bookPage=p; this.renderBook(); window.scrollTo({top:document.getElementById('page-book').offsetTop,behavior:'smooth'}); },
+  starWord(w){ const p=ensureProg(w); p.starred=!p.starred; save(); this.renderBook(); },
+
+  /* ---------- 统计 ---------- */
+  calcStreak(){
+    let streak=0; const d=new Date();
+    // 若今天没学，从昨天开始算
+    if(!(state.history[todayStr(d)]&&state.history[todayStr(d)].learned)) d.setTime(d.getTime()-DAY);
+    while(true){
+      const h=state.history[todayStr(d)];
+      if(h&&h.learned>0){streak++;d.setTime(d.getTime()-DAY);}else break;
+    }
+    return streak;
+  },
+  renderStats(){
+    const days=Object.values(state.history).filter(h=>h.learned>0||h.quiz>0).length;
+    const streak=this.calcStreak();
+    let week=0; const now=new Date();
+    for(let i=0;i<7;i++){const d=new Date(now.getTime()-i*DAY);const h=state.history[todayStr(d)];if(h)week+=(h.learned||0)+(h.quiz||0);}
+    document.getElementById('statDays').textContent=days;
+    document.getElementById('statStreak').textContent=streak;
+    document.getElementById('statWeek').textContent=week;
+    // 热力图：12周 ≈ 84天，按周排列
+    const end=new Date(); end.setHours(0,0,0,0);
+    const start=new Date(end.getTime()-83*DAY);
+    // 对齐到周日
+    start.setTime(start.getTime()-start.getDay()*DAY);
+    let html='';
+    const cur=new Date(start);
+    while(cur<=end){
+      html+='<div class="heat-col">';
+      for(let i=0;i<7;i++){
+        const k=todayStr(cur);
+        const h=state.history[k];
+        const n=h?(h.learned||0)+(h.quiz||0):0;
+        const lv=n===0?0:n<5?1:n<10?2:n<20?3:4;
+        const future=cur>end;
+        html+=`<div class="heat-cell ${future?'':('l'+lv)}" title="${k}: ${n} 次学习"></div>`;
+        cur.setTime(cur.getTime()+DAY);
+      }
+      html+='</div>';
+    }
+    document.getElementById('heatmap').innerHTML=html;
+    // 单元进度
+    document.getElementById('unitProgress').innerHTML=UNIT_NAMES.map(u=>{
+      const all=WORDS.filter(w=>w.unit===u);
+      const m=all.filter(w=>isMastered(w)).length;
+      const l=all.filter(w=>{const p=getProg(w);return p&&p.seen>0;}).length;
+      return `<div class="up-row"><span class="up-name">${u}</span><div class="up-bar"><div style="width:${all.length?m/all.length*100:0}%"></div></div><span class="up-text">${m}/${all.length} 掌握 · ${l} 已学</span></div>`;
+    }).join('');
+  },
+
+  /* ---------- 设置 ---------- */
+  renderSettings(){
+    document.getElementById('goalValue').textContent=state.settings.dailyGoal;
+    document.getElementById('rateValue').textContent=state.settings.rate.toFixed(1);
+    document.getElementById('soundToggle').classList.toggle('off',!state.settings.sound);
+    document.getElementById('unitChecks').innerHTML=UNIT_NAMES.map(u=>`<label class="unit-check"><input type="checkbox" value="${u}" ${state.settings.units.includes(u)?'checked':''} onchange="App.setUnit('${u}',this.checked)">${u}</label>`).join('');
+    document.getElementById('bookUnit').innerHTML='<option value="all">所有单元</option>'+UNIT_NAMES.map(u=>`<option value="${u}">${u}</option>`).join('');
+  },
+  setUnit(u,on){
+    const i=state.settings.units.indexOf(u);
+    if(on&&i<0)state.settings.units.push(u);
+    if(!on&&i>=0){ if(state.settings.units.length<=1){this.toast('至少保留一个单元');this.renderSettings();return;} state.settings.units.splice(i,1); }
+    save();
+  },
+  changeGoal(d){ state.settings.dailyGoal=Math.max(5,Math.min(100,state.settings.dailyGoal+d)); save(); this.renderSettings(); },
+  changeRate(d){ state.settings.rate=Math.max(0.5,Math.min(1.5,Math.round((state.settings.rate+d)*10)/10)); save(); this.renderSettings(); speak('hello'); },
+  exportData(){
+    const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+    a.download='单词斩学习数据_'+todayStr()+'.json'; a.click();
+    this.toast('学习数据已导出');
+  },
+  resetData(){
+    if(!confirm('确定要清空所有学习记录吗？此操作不可恢复！'))return;
+    state=defaultState(); save(); this.go('home'); this.toast('学习数据已清空');
+  }
+};
+
+/* ==================== 跨设备同步（EdgeOne 云函数 + 同步码） ==================== */
+const SYNC_CODE_KEY = 'danwords_sync_code';
+const SYNC_API = 'api/sync';   // 同源相对路径，自动适配任意域名
+
+const Sync = {
+  code: localStorage.getItem(SYNC_CODE_KEY) || '',
+  busy: false,
+  lastSync: 0,
+
+  chip(status, text){
+    const c=document.getElementById('syncChip');
+    const i=document.getElementById('syncIcon'), t=document.getElementById('syncText');
+    if(!c)return;
+    c.className='sync-chip'+(status?' '+status:'');
+    if(i)i.textContent = status==='synced'?'✅':status==='error'?'⚠️':status==='busy'?'🔄':'☁️';
+    if(t)t.textContent = text || (this.code?'已同步':'同步');
+  },
+  msg(text, ok){
+    const el=document.getElementById('syncMsg');
+    if(el){ el.textContent=text||''; el.className='login-msg'+(ok?' ok':''); }
+  },
+  status(text){
+    const el=document.getElementById('syncStatus');
+    if(el) el.textContent=text||'';
+  },
+
+  render(){
+    const logged=document.getElementById('syncLoggedIn');
+    const out=document.getElementById('syncLoggedOut');
+    if(!logged||!out)return;
+    if(this.code){
+      logged.style.display='block'; out.style.display='none';
+      document.getElementById('syncCodeShow').textContent=this.code;
+      this.chip('synced');
+      this.status(this.lastSync ? ('最近同步：'+new Date(this.lastSync).toLocaleString()) : '已连接云端，学习中会自动保存');
+    }else{
+      logged.style.display='none'; out.style.display='block';
+      this.chip();
+    }
+  },
+
+  apiUrl(suffix){ return SYNC_API + (suffix||''); },
+
+  async login(){
+    if(this.busy)return;
+    const input=document.getElementById('syncCodeInput');
+    const code=(input?.value||'').trim();
+    if(code.length<4||code.length>64||!/^[A-Za-z0-9_\-\u4e00-\u9fa5]+$/.test(code)){
+      this.msg('同步码需为 4-64 位字母、数字、下划线、横线或中文'); return;
+    }
+    this.busy=true;
+    document.getElementById('syncLoginBtn').disabled=true;
+    this.msg('正在连接云端…');
+    try{
+      // 先探测云端是否已有该同步码的数据
+      const res=await fetch(this.apiUrl('?code='+encodeURIComponent(code)));
+      const j=await res.json();
+      if(!j.ok){ this.msg(j.error||'连接失败，请稍后重试'); return; }
+
+      this.code=code;
+      localStorage.setItem(SYNC_CODE_KEY, code);
+      if(j.exists && j.data){
+        // 云端有数据：合并到本地
+        this.applyCloud(j.data);
+        this.msg('已连接，并恢复了云端进度 ✅', true);
+        this.lastSync=Date.now();
+      }else{
+        // 云端无数据：把本机进度作为初始版本上传
+        this.msg('已开启，正在上传本机进度…', true);
+        await this.upload(true, true);
+        this.msg('同步已开启 ✅ 本机进度已保存到云端', true);
+      }
+      this.render();
+      App.toast('跨设备同步已开启');
+    }catch(e){
+      this.msg('连接失败：'+(e.message||'网络异常')+'（请确认已部署云函数）');
+    }finally{
+      this.busy=false;
+      const btn=document.getElementById('syncLoginBtn'); if(btn)btn.disabled=false;
+    }
+  },
+
+  // 把云端数据合并进本地 state
+  applyCloud(cloudData){
+    if(!cloudData)return;
+    const pick=(a,b)=>Math.max(a||0,b||0);
+    for(const [w,pv] of Object.entries(cloudData.prog||{})){
+      const cur=state.prog[w];
+      if(!cur){ state.prog[w]=pv; }
+      else{
+        cur.level=pick(cur.level,pv.level); cur.due=pick(cur.due,pv.due);
+        cur.seen=pick(cur.seen,pv.seen); cur.correct=pick(cur.correct,pv.correct);
+        cur.wrong=pick(cur.wrong,pv.wrong); cur.starred=!!(cur.starred||pv.starred);
+        cur.last=pick(cur.last,pv.last);
+      }
+    }
+    for(const [d,hv] of Object.entries(cloudData.history||{})){
+      const cur=state.history[d];
+      if(!cur){ state.history[d]=hv; }
+      else{ cur.learned=pick(cur.learned,hv.learned); cur.quiz=pick(cur.quiz,hv.quiz); cur.correct=pick(cur.correct,hv.correct); }
+    }
+    if(cloudData.settings) state.settings=Object.assign({},state.settings,cloudData.settings);
+    if((cloudData.lastStudyDate||'')>(state.lastStudyDate||'')) state.lastStudyDate=cloudData.lastStudyDate;
+    localStorage.setItem(LS_KEY, JSON.stringify(state));
+    App.renderHome(); App.renderSettings();
+  },
+
+  async upload(silent, force){
+    if(!this.code || this.busy)return;
+    this.busy=true;
+    if(!silent) this.chip('busy');
+    try{
+      const res=await fetch(this.apiUrl(), {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ code:this.code, data:state, clientTime:Date.now(), mode:force?'replace':'merge' })
+      });
+      const j=await res.json();
+      if(j.ok){
+        this.lastSync=Date.now();
+        this.chip('synced');
+        this.status('最近同步：'+new Date(this.lastSync).toLocaleString());
+        if(!silent) App.toast('进度已上传到云端');
+      }else{
+        this.chip('error');
+        if(!silent) App.toast('上传失败：'+(j.error||'未知错误'));
+      }
+    }catch(e){
+      this.chip('error');
+      if(!silent) App.toast('上传失败：网络异常');
+    }finally{ this.busy=false; }
+  },
+
+  async download(){
+    if(!this.code || this.busy)return;
+    this.busy=true; this.chip('busy');
+    try{
+      const res=await fetch(this.apiUrl('?code='+encodeURIComponent(this.code)));
+      const j=await res.json();
+      if(j.ok && j.exists && j.data){
+        this.applyCloud(j.data);
+        this.lastSync=Date.now();
+        this.chip('synced');
+        this.status('最近同步：'+new Date(this.lastSync).toLocaleString());
+        App.toast('已从云端恢复进度');
+      }else if(j.ok && !j.exists){
+        App.toast('云端暂无数据，请先上传');
+      }else{
+        this.chip('error'); App.toast('下载失败：'+(j.error||'未知错误'));
+      }
+    }catch(e){
+      this.chip('error'); App.toast('下载失败：网络异常');
+    }finally{ this.busy=false; }
+  },
+
+  logout(){
+    if(!confirm('关闭同步后，本机进度仍保留，但不再自动上传。确定吗？'))return;
+    this.code=''; this.lastSync=0;
+    localStorage.removeItem(SYNC_CODE_KEY);
+    this.render();
+    App.toast('同步已关闭');
+  },
+
+  init(){
+    if(this.code){ this.chip('synced'); this.render(); }
+    else this.chip();
+  }
+};
+
+/* ==================== 键盘快捷键 ==================== */
+document.addEventListener('keydown',e=>{
+  const page=document.querySelector('.page.active');
+  if(page && page.id==='page-study'){
+    if(e.code==='Space'){ e.preventDefault(); App.flipCard(); }
+    if(e.key==='1')App.grade(0);
+    if(e.key==='2')App.grade(1);
+    if(e.key==='3')App.grade(2);
+  }
+  if(page && page.id==='page-quiz' && quiz.active && !quiz.answered){
+    const k=e.key.toUpperCase();
+    if(['A','B','C','D'].includes(k)&&quiz.mode!=='spell'){
+      const opts=document.querySelectorAll('.opt');
+      const i='ABCD'.indexOf(k); if(opts[i])App.checkOpt(opts[i]);
+    }
+  }
+});
+
+/* ==================== 初始化 ==================== */
+App.renderHome();
+App.renderSettings();
+Sync.init();
+document.getElementById('soundToggle').classList.toggle('off',!state.settings.sound);
+
+// 移动端显示「添加到主屏幕」提示：非独立模式 + 曾在移动端访问过
+(function(){
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  if(isMobile && !standalone){
+    try{
+      if(!sessionStorage.getItem('installTipDismissed')){
+        document.getElementById('installTip').style.display='flex';
+        const tip=document.getElementById('installTip');
+        const x=tip.querySelector('.x');
+        x.addEventListener('click',()=>sessionStorage.setItem('installTipDismissed','1'));
+      }
+    }catch(e){}
+  }
+})();
