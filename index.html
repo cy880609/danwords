@@ -6,13 +6,13 @@
 <meta name="theme-color" content="#10a37f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="单词斩">
+<meta name="apple-mobile-web-app-title" content="书词斩">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="新视野大学英语核心词汇背单词应用：卡片记忆、四种测试、艾宾浩斯复习。">
+<meta name="description" content="书词斩：读写教程2 核心词汇背单词应用，卡片记忆、四种测试、艾宾浩斯复习，手机电脑进度自动同步。">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<title>单词斩 · 新视野大学英语</title>
+<title>书词斩 · 读写教程2 核心词汇</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,11 +20,11 @@
   <!-- 顶部栏 -->
   <header class="topbar">
     <div class="brand" onclick="App.go('home')">
-      <div class="brand-icon">斩</div>
-      <div class="brand-text">
-        <strong>单词斩</strong>
-        <span>新视野大学英语 · 核心词汇</span>
-      </div>
+      <img class="brand-icon app-logo" src="icon-192.png" alt="书词斩">
+        <div class="brand-text">
+          <strong>书词斩</strong>
+          <span>读写教程2 · 核心词汇</span>
+        </div>
     </div>
     <div class="topbar-right">
       <div class="streak-chip" title="连续学习天数">
@@ -33,6 +33,7 @@
       <button class="sync-chip" id="syncChip" onclick="App.go('sync')" title="跨设备同步">
         <span id="syncIcon">☁️</span><span id="syncText">同步</span>
       </button>
+      <button class="btn btn-primary btn-sm" id="installBtn" style="display:none" onclick="Content.install()" title="安装到手机或电脑">📲 安装</button>
       <button class="icon-btn" id="soundToggle" onclick="App.toggleSound()" title="开关发音">🔊</button>
       <button class="icon-btn" onclick="App.go('settings')" title="设置">⚙️</button>
     </div>
@@ -283,6 +284,10 @@
           <div class="unit-checks" id="unitChecks"></div>
         </div>
         <div class="setting-row">
+          <div><b>内容更新</b><p class="muted">在线编辑词库，发布后所有设备自动更新</p></div>
+          <button class="btn btn-ghost btn-sm" onclick="App.go('content')">📝 内容管理</button>
+        </div>
+        <div class="setting-row">
           <div><b>学习数据</b><p class="muted">导出备份或清空所有学习记录</p></div>
           <div class="btn-group">
             <button class="btn btn-ghost btn-sm" onclick="App.exportData()">📤 导出</button>
@@ -290,7 +295,45 @@
           </div>
         </div>
       </div>
-      <div class="about-note">词库来源：《新视野大学英语（第四版）》核心词汇（▲标记词条），由微信聊天记录中的 38 张书页照片提取整理，共 429 词。</div>
+      <div class="about-note">词库来源：《读写教程2》核心词汇，由 38 张书页照片提取整理。可在「内容管理」中随时增改词条并发布到云端。</div>
+    </section>
+
+    <!-- 内容管理页 -->
+    <section class="page" id="page-content">
+      <div class="quiz-head">
+        <div><h2>内容管理</h2><p class="muted">编辑词库并发布到云端，所有人下次打开自动看到新内容</p></div>
+        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
+      </div>
+      <div class="card admin-card">
+        <div class="section-head"><h2>云端词库</h2><span class="section-note" id="contentMeta"></span></div>
+        <div class="admin-key-row">
+          <label>管理口令</label>
+          <input type="password" id="adminKey" class="search-input" placeholder="输入管理口令后可发布" autocomplete="off">
+        </div>
+        <textarea id="contentJson" class="content-json" spellcheck="false" placeholder="点击「读取当前词库」后在这里编辑 JSON"></textarea>
+        <div class="btn-group wrap">
+          <button class="btn btn-ghost btn-sm" onclick="Content.render();document.getElementById('contentJson').value=JSON.stringify({words:WORDS},null,1)">读取当前词库</button>
+          <button class="btn btn-ghost btn-sm" onclick="Content.applyInput()">应用到本机预览</button>
+          <button class="btn btn-primary btn-sm" onclick="Content.publish()">🚀 发布到云端</button>
+          <button class="btn btn-ghost btn-sm" onclick="Content.exportJson()">📤 导出 JSON</button>
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('importFile').click()">📥 导入 JSON</button>
+          <button class="btn btn-danger btn-sm" onclick="Content.reset()">恢复内置词库</button>
+          <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="Content.importFile(this)">
+        </div>
+        <div class="admin-note">发布后所有设备会在打开页面时自动拉取最新词库；学习进度按单词保存，更新词库不会丢失进度。</div>
+      </div>
+      <div class="card admin-card">
+        <div class="section-head"><h2>快速添加单词</h2><span class="section-note">添加到上方列表后记得点「发布到云端」</span></div>
+        <div class="word-form">
+          <select id="newUnit" class="select"></select>
+          <input id="newWord" class="search-input" placeholder="单词 *">
+          <input id="newPhonetic" class="search-input" placeholder="音标">
+          <input id="newPos" class="search-input" placeholder="词性，如 n.">
+          <input id="newMeaning" class="search-input" placeholder="中文释义">
+          <input id="newDef" class="search-input" placeholder="英文释义">
+          <button class="btn btn-primary btn-sm" onclick="Content.quickAdd()">＋ 添加</button>
+        </div>
+      </div>
     </section>
   </main>
 

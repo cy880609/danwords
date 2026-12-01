@@ -1,5 +1,5 @@
 /**
- * 单词斩 · 跨设备同步 API
+ * 书词斩 · 跨设备同步 API
  * 基于 EdgeOne Cloud Functions + Blob 存储（强一致）
  *
  * 接口（同源相对路径 /api/sync）：

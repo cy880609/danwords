@@ -1,8 +1,12 @@
-/* ==================== 单词斩 App ==================== */
+/* ==================== 书词斩 App ==================== */
 'use strict';
 
-const WORDS = window.WORD_DATA.words;
-const UNIT_NAMES = ['Unit 1','Unit 2','Unit 3','Unit 4','Unit 5','Unit 6'];
+const UNIT_PREFIX = '读写教程2';
+const UNIT_NAMES = [1,2,3,4,5,6].map(n => UNIT_PREFIX + ' Unit ' + n);
+// 老版本单元名 → 新版单元名，用于兼容已保存在本机的学习设置
+const LEGACY_UNIT_MAP = Object.fromEntries([1,2,3,4,5,6].map(n => ['Unit ' + n, UNIT_PREFIX + ' Unit ' + n]));
+const BUILTIN_WORDS = window.WORD_DATA.words.slice();
+let WORDS = window.WORD_DATA.words;
 const LS_KEY = 'danwords_v1';
 const DAY = 86400000;
 // 艾宾浩斯间隔（天）：不认识→10分钟, 有印象→1天, 认识→按等级递增
@@ -30,6 +34,12 @@ function load(){
     const s = JSON.parse(raw);
     const d = defaultState();
     s.settings = Object.assign(d.settings, s.settings||{});
+    // 兼容旧版单元名：Unit N → 读写教程2 Unit N
+    if(Array.isArray(s.settings.units)){
+      s.settings.units = s.settings.units.map(u => LEGACY_UNIT_MAP[u] || u)
+        .filter((u,i,a) => UNIT_NAMES.includes(u) && a.indexOf(u)===i);
+      if(!s.settings.units.length) s.settings.units = UNIT_NAMES.slice();
+    }
     s.prog = s.prog || {}; s.history = s.history || {};
     return s;
   }catch(e){ return defaultState(); }
@@ -37,6 +47,13 @@ function load(){
 function save(){
   localStorage.setItem(LS_KEY, JSON.stringify(state));
   if(Sync.code){ clearTimeout(save._t); save._t=setTimeout(()=>Sync.upload(true),1500); }
+}
+// 重新计算可见词表（内容更新后调用）
+function refreshWords(){
+  WORDS = (window.WORD_DATA && window.WORD_DATA.words) || WORDS;
+  App.renderHome(); App.renderSettings();
+  if(document.getElementById('page-book').classList.contains('active')) App.renderBook();
+  if(document.getElementById('page-stats').classList.contains('active')) App.renderStats();
 }
 function todayStr(d=new Date()){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function getToday(){ const k=todayStr(); if(!state.history[k]) state.history[k]={learned:0,quiz:0,correct:0}; return state.history[k]; }
@@ -81,6 +98,7 @@ const App = {
     if(page==='stats') this.renderStats();
     if(page==='settings') this.renderSettings();
     if(page==='sync') Sync.render();
+    if(page==='content') Content.render();
     if(page==='quiz' && !quiz.active){ /* 保留模式选择界面 */ }
     window.scrollTo({top:0,behavior:'smooth'});
   },
@@ -478,7 +496,7 @@ const App = {
   exportData(){
     const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download='单词斩学习数据_'+todayStr()+'.json'; a.click();
+    a.download='书词斩学习数据_'+todayStr()+'.json'; a.click();
     this.toast('学习数据已导出');
   },
   resetData(){
@@ -650,9 +668,194 @@ const Sync = {
     App.toast('同步已关闭');
   },
 
+  // 静默拉取云端并与本机合并（首次打开、定时、切回页面时调用）
+  async syncSilent(){
+    if(!this.code || this.busy) return;
+    this.busy=true;
+    try{
+      const res=await fetch(this.apiUrl('?code='+encodeURIComponent(this.code)),{cache:'no-store'});
+      const j=await res.json();
+      if(j.ok && j.exists && j.data){
+        this.applyCloud(j.data);
+        await this.upload(true, false);
+        this.lastSync=Date.now();
+        this.chip('synced');
+        this.status('最近同步：'+new Date(this.lastSync).toLocaleString());
+      }else if(j.ok){
+        await this.upload(true, false);
+        this.lastSync=Date.now();
+        this.chip('synced');
+      }else{
+        this.chip('error');
+      }
+    }catch(e){ this.chip('error'); }
+    finally{ this.busy=false; }
+  },
+
   init(){
-    if(this.code){ this.chip('synced'); this.render(); }
+    if(this.code){
+      this.chip('busy'); this.render();
+      // 启动即同步一次，手机和电脑进度自动跟随
+      window.setTimeout(()=>this.syncSilent(), 300);
+      // 每 30 秒自动同步（页面在后台时跳过）
+      window.setInterval(()=>{ if(!document.hidden) this.syncSilent(); }, 30000);
+      document.addEventListener('visibilitychange',()=>{ if(!document.hidden) this.syncSilent(); });
+      window.addEventListener('online',()=>this.syncSilent());
+    }
     else this.chip();
+  }
+};
+
+/* ==================== 云端词库内容管理 ==================== */
+const CONTENT_API = 'api/content';
+const CONTENT_CACHE_KEY = 'shucizhan_content_v1';
+const ADMIN_KEY_KEY = 'shucizhan_admin_key';
+
+const Content = {
+  updatedAt: 0,
+  wordCount: 0,
+  installPrompt: null,
+
+  async init(){
+    // 先用本地缓存秒开，再从云端拉取最新版本
+    try{
+      const c=JSON.parse(localStorage.getItem(CONTENT_CACHE_KEY)||'null');
+      if(c && Array.isArray(c.words) && c.words.length){
+        window.WORD_DATA={words:c.words}; WORDS=c.words;
+        this.updatedAt=c.updatedAt||0;
+      }
+    }catch(e){}
+    refreshWords();
+    try{
+      const res=await fetch(CONTENT_API,{cache:'no-store'});
+      const j=await res.json();
+      if(j.ok && j.exists && Array.isArray(j.data?.words) && j.data.words.length){
+        window.WORD_DATA={words:j.data.words}; WORDS=j.data.words;
+        this.updatedAt=j.updatedAt||0;
+        localStorage.setItem(CONTENT_CACHE_KEY,JSON.stringify({words:j.data.words,updatedAt:this.updatedAt}));
+        refreshWords();
+      }
+    }catch(e){}
+    this.wordCount=WORDS.length;
+  },
+
+  render(){
+    const ta=document.getElementById('contentJson');
+    if(!ta)return;
+    if(!ta.value) ta.value=JSON.stringify({words:WORDS},null,1);
+    const meta=document.getElementById('contentMeta');
+    if(meta) meta.textContent=this.updatedAt
+      ? ('云端更新：'+new Date(this.updatedAt).toLocaleString()+' · 当前 '+WORDS.length+' 词')
+      : ('内置词库 '+WORDS.length+' 词 · 尚未发布云端版本');
+    const key=document.getElementById('adminKey');
+    if(key) key.value=localStorage.getItem(ADMIN_KEY_KEY)||'';
+    const sel=document.getElementById('newUnit');
+    if(sel && !sel.options.length){
+      const units=[...new Set(WORDS.map(w=>w.unit))];
+      sel.innerHTML=(units.length?units:UNIT_NAMES).map(u=>`<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join('');
+    }
+  },
+
+  // 把编辑框内容应用到本机预览
+  applyInput(){
+    try{
+      const obj=JSON.parse(document.getElementById('contentJson').value);
+      const words=Array.isArray(obj)?obj:(obj.words);
+      if(!Array.isArray(words)||!words.length) throw new Error('缺少 words 数组');
+      const bad=words.find(w=>!w||typeof w.word!=='string'||!w.word.trim());
+      if(bad) throw new Error('存在缺少 word 字段的条目');
+      window.WORD_DATA={words}; WORDS=words; this.wordCount=words.length;
+      refreshWords();
+      App.toast('已应用 '+words.length+' 词（仅本机预览，发布后所有设备生效）');
+    }catch(e){ App.toast('JSON 格式错误：'+e.message); }
+  },
+
+  async publish(){
+    const key=(document.getElementById('adminKey')?.value||'').trim();
+    if(!key){ App.toast('请先填写管理口令'); return; }
+    let words;
+    try{
+      const obj=JSON.parse(document.getElementById('contentJson').value);
+      words=Array.isArray(obj)?obj:obj.words;
+      if(!Array.isArray(words)||!words.length||words.length>5000) throw new Error('words 数组需为 1-5000 条');
+    }catch(e){ App.toast('JSON 格式错误：'+e.message); return; }
+    localStorage.setItem(ADMIN_KEY_KEY,key);
+    App.toast('正在发布…');
+    try{
+      const res=await fetch(CONTENT_API,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({key,words})
+      });
+      const j=await res.json();
+      if(!j.ok){ App.toast('发布失败：'+(j.error||'未知错误')); return; }
+      window.WORD_DATA={words}; WORDS=words;
+      this.updatedAt=j.updatedAt||Date.now();
+      localStorage.setItem(CONTENT_CACHE_KEY,JSON.stringify({words,updatedAt:this.updatedAt}));
+      refreshWords(); this.render();
+      App.toast('✅ 已发布 '+words.length+' 词，所有设备下次打开自动更新');
+    }catch(e){ App.toast('发布失败：网络异常'); }
+  },
+
+  async reset(){
+    const key=(document.getElementById('adminKey')?.value||'').trim();
+    if(!key){ App.toast('请先填写管理口令'); return; }
+    if(!confirm('确定恢复内置词库？云端发布的内容会被清除。'))return;
+    try{
+      const res=await fetch(CONTENT_API,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({key,reset:true})
+      });
+      const j=await res.json();
+      if(!j.ok){ App.toast('恢复失败：'+(j.error||'未知错误')); return; }
+      window.WORD_DATA={words:BUILTIN_WORDS}; WORDS=BUILTIN_WORDS; this.updatedAt=0;
+      localStorage.removeItem(CONTENT_CACHE_KEY);
+      document.getElementById('contentJson').value=JSON.stringify({words:WORDS},null,1);
+      refreshWords(); this.render();
+      App.toast('已恢复内置词库');
+    }catch(e){ App.toast('恢复失败：网络异常'); }
+  },
+
+  exportJson(){
+    const blob=new Blob([document.getElementById('contentJson').value],{type:'application/json'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+    a.download='书词斩词库_'+todayStr()+'.json'; a.click();
+    App.toast('词库已导出');
+  },
+
+  importFile(input){
+    const f=input.files&&input.files[0]; if(!f)return;
+    const r=new FileReader();
+    r.onload=()=>{ document.getElementById('contentJson').value=r.result; this.applyInput(); };
+    r.readAsText(f); input.value='';
+  },
+
+  quickAdd(){
+    const val=id=>(document.getElementById(id)?.value||'').trim();
+    const unit=val('newUnit')||UNIT_NAMES[0];
+    const word=val('newWord');
+    if(!word){ App.toast('请填写单词'); return; }
+    let obj;
+    try{ obj=JSON.parse(document.getElementById('contentJson').value); }catch(e){ obj={words:WORDS}; }
+    const words=Array.isArray(obj)?obj:(obj.words||WORDS.slice());
+    words.push({word,phonetic:val('newPhonetic'),pos:val('newPos'),meaning:val('newMeaning'),
+      definition:val('newDef'),example:'',exampleCn:'',unit,source:'手动添加'});
+    document.getElementById('contentJson').value=JSON.stringify({words},null,1);
+    ['newWord','newPhonetic','newPos','newMeaning','newDef'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+    this.applyInput();
+  },
+
+  // PWA 安装（Android/Chrome/Edge 桌面）
+  install(){
+    if(!this.installPrompt){ App.toast('请用浏览器菜单 →「添加到主屏幕 / 安装应用」'); return; }
+    this.installPrompt.prompt();
+    this.installPrompt.userChoice.then(()=>{ this.installPrompt=null; const b=document.getElementById('installBtn'); if(b)b.style.display='none'; });
+  },
+  initInstall(){
+    window.addEventListener('beforeinstallprompt',e=>{
+      e.preventDefault(); this.installPrompt=e;
+      const b=document.getElementById('installBtn'); if(b)b.style.display='inline-flex';
+    });
+    window.addEventListener('appinstalled',()=>{ const b=document.getElementById('installBtn'); if(b)b.style.display='none'; });
   }
 };
 
@@ -678,6 +881,8 @@ document.addEventListener('keydown',e=>{
 App.renderHome();
 App.renderSettings();
 Sync.init();
+Content.initInstall();
+Content.init();
 document.getElementById('soundToggle').classList.toggle('off',!state.settings.sound);
 
 // 移动端显示「添加到主屏幕」提示：非独立模式 + 曾在移动端访问过

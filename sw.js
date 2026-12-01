@@ -1,5 +1,5 @@
-/* 单词斩 Service Worker：缓存静态资源，支持离线使用 */
-const CACHE = 'danwords-standalone-v1';
+/* 书词斩 Service Worker：缓存静态资源，支持离线使用 */
+const CACHE = 'shucizhan-standalone-v2';
 const ASSETS = [
   './', './index.html', './style.css', './app.js', './data.js',
   './manifest.json', './icon-192.png', './icon-512.png', './icon-180.png'
@@ -19,6 +19,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const req = e.request;
+
+  // 同步 / 词库接口永远走网络，不缓存，保证多设备数据实时一致
+  if (new URL(req.url).pathname.indexOf('/api/') !== -1) return;
 
   // 页面导航：网络优先，服务端抖动(非200/断网)时回退缓存，避免 ERR_HTTP_RESPONSE_CODE_FAILURE 白屏
   if (req.mode === 'navigate') {
