@@ -149,8 +149,8 @@ function speakOnline(word, rate, fallback){
 function speakLocal(word, rate, fallback){
   const hasLocal = ('speechSynthesis' in window) && ('SpeechSynthesisUtterance' in window);
   if(!hasLocal){ if(fallback) fallback(); return; }
-  let settled = false;
-  const fail = function(){ if(settled)return; settled=true; if(fallback) fallback(); };
+  let settled = false, started = false;
+  const fail = function(){ if(settled || started)return; settled=true; if(fallback) fallback(); };
   try{
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(word);
@@ -158,8 +158,9 @@ function speakLocal(word, rate, fallback){
     const v = voices.find(v=>/en[-_]US/i.test(v.lang)) || voices[0];
     if(v) u.voice = v;
     u.onerror = fail;
+    u.onstart = function(){ started=true; };
     speechSynthesis.speak(u);
-    setTimeout(()=>{ if(!speechSynthesis.speaking) fail(); }, 1200);
+    setTimeout(fail, 1200);
   }catch(e){ fail(); }
 }
 
