@@ -505,9 +505,15 @@ const App = {
   }
 };
 
-/* ==================== 跨设备同步（EdgeOne 云函数 + 同步码） ==================== */
+/* ==================== 跨设备同步（云端接口 + 同步码） ==================== */
 const SYNC_CODE_KEY = 'danwords_sync_code';
 const SYNC_API = 'api/sync';   // 同源相对路径，自动适配任意域名
+// 发布平台可能要求链接带 sharecode 才能访问接口，自动从当前地址继承
+function withShare(url){
+  const sc = new URLSearchParams(location.search).get('sharecode');
+  if(!sc) return url;
+  return url + (url.indexOf('?')>=0 ? '&' : '?') + 'sharecode=' + encodeURIComponent(sc);
+}
 
 const Sync = {
   code: localStorage.getItem(SYNC_CODE_KEY) || '',
@@ -546,7 +552,7 @@ const Sync = {
     }
   },
 
-  apiUrl(suffix){ return SYNC_API + (suffix||''); },
+  apiUrl(suffix){ return withShare(SYNC_API + (suffix||'')); },
 
   async login(){
     if(this.busy)return;
@@ -727,7 +733,7 @@ const Content = {
     }catch(e){}
     refreshWords();
     try{
-      const res=await fetch(CONTENT_API,{cache:'no-store'});
+      const res=await fetch(withShare(CONTENT_API),{cache:'no-store'});
       const j=await res.json();
       if(j.ok && j.exists && Array.isArray(j.data?.words) && j.data.words.length){
         window.WORD_DATA={words:j.data.words}; WORDS=j.data.words;
@@ -782,7 +788,7 @@ const Content = {
     localStorage.setItem(ADMIN_KEY_KEY,key);
     App.toast('正在发布…');
     try{
-      const res=await fetch(CONTENT_API,{
+      const res=await fetch(withShare(CONTENT_API),{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({key,words})
       });
@@ -801,7 +807,7 @@ const Content = {
     if(!key){ App.toast('请先填写管理口令'); return; }
     if(!confirm('确定恢复内置词库？云端发布的内容会被清除。'))return;
     try{
-      const res=await fetch(CONTENT_API,{
+      const res=await fetch(withShare(CONTENT_API),{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({key,reset:true})
       });
