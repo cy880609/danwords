@@ -1196,58 +1196,109 @@ const MyVocab = {
 
 /* ==================== 添加到主屏幕：全浏览器引导 ==================== */
 const InstallGuide = {
+  /* 各浏览器「添加到桌面」入口对照表：[环境key, 名称, 操作路径] */
+  BROWSERS:[
+    ['huawei','华为 / 荣耀浏览器','底部中间「≡」→ 点「添加到桌面」'],
+    ['xiaomi','小米 / OPPO / vivo 自带浏览器','底部「≡」→ 点「添加到桌面」'],
+    ['qq','QQ 浏览器','底部「≡」→「添加到桌面」（有的版本叫「发送到桌面」）'],
+    ['quark','夸克','底部「≡」→「添加到桌面」'],
+    ['uc','UC 浏览器','底部「≡」→「添加到桌面」'],
+    ['chrome','Chrome','右上角「⋮」→「添加到主屏幕」或「安装应用」'],
+    ['edge','Edge','底部「⋯」→「添加到手机」'],
+    ['safari','Safari（iPhone / iPad）','底部「分享」按钮（方框+箭头）→「添加到主屏幕」'],
+    ['firefox','Firefox','右上角「⋮」→「安装」或「添加到主屏幕」']
+  ],
+  bname(key){
+    const r=this.BROWSERS.find(b=>b[0]===key);
+    return r ? r[1].replace(/（.*?）/g,'') : '手机浏览器';
+  },
   detect(){
     const ua = navigator.userAgent.toLowerCase();
-    if(/micromessenger/.test(ua)) return {name:'微信', steps:[
-      '点击右上角「···」按钮',
-      '选择「在浏览器中打开」',
-      '在浏览器中再点底部或顶部的「分享 / 菜单」',
-      '选择「添加到主屏幕」即可'
-    ], tip:'微信内置浏览器不提供直接添加入口，必须先跳转到系统浏览器。'};
-    if(/qq\//.test(ua)||/qqbrowser/.test(ua)) return {name:'QQ 浏览器', steps:[
-      '点击底部中间的「菜单」按钮',
-      '找到「添加到桌面 / 添加到主屏幕」',
-      '确认后桌面会出现「书词斩」图标'
-    ], tip:'部分版本叫「发送到桌面」，位置相同。'};
-    if(/huawei|honor|emui|harmony|hbpc/.test(ua)) return {name:'华为浏览器', steps:[
-      '点击底部中间的「菜单」按钮',
-      '选择「添加到桌面」',
-      '按提示确认，即可在桌面看到图标'
-    ], tip:'若提示需要权限，请允许浏览器创建桌面快捷方式。'};
-    if(/ucbrowser|uc web|quark/.test(ua)) return {name:'UC / 夸克浏览器', steps:[
-      '点击底部「菜单」按钮',
-      '选择「添加到桌面 / 主屏幕」',
-      '确认即可'
-    ], tip:''};
-    if(/weibo|douyin|baiduboxapp|alipay|dingtalk|feishu|toutiao/.test(ua)) return {name:'当前 App 内置浏览器', steps:[
-      '点击右上角「···」或「分享」',
-      '选择「在浏览器中打开」',
-      '在浏览器菜单里选「添加到主屏幕」'
-    ], tip:'App 内置浏览器通常不支持直接安装，需先跳转到系统浏览器。'};
-    if(/iphone|ipad|ipod/.test(ua)) return {name:'Safari（iPhone / iPad）', steps:[
-      '点击底部中间的「分享」按钮（方框向上箭头）',
-      '向下滑动，选择「添加到主屏幕」',
-      '右上角点「添加」即可'
-    ], tip:'必须使用 Safari 打开链接；微信里请先选「在 Safari 中打开」。'};
-    if(/firefox|fxios/.test(ua)) return {name:'Firefox', steps:[
-      '点击右上角「菜单」',
-      '选择「安装应用 / 添加到主屏幕」',
-      '确认即可'
-    ], tip:''};
-    return {name:'Chrome / Edge 等浏览器', steps:[
-      '点击地址栏右侧的安装图标（⊕ 或 显示器图标）',
-      '或点击右上角「⋮」菜单 →「安装应用 / 添加到主屏幕」',
-      '确认后即可像 App 一样全屏使用'
-    ], tip:'桌面版 Chrome / Edge 也可以用同样方式安装到开始菜单或桌面。'};
+    const ios = /iphone|ipad|ipod/.test(ua);
+    const android = /android/.test(ua);
+    // 1) 先在壳里？App 内置浏览器都装不了，必须先跳到系统浏览器
+    let shell = '';
+    if(/wxwork/.test(ua)) shell = '企业微信';
+    else if(/micromessenger/.test(ua)) shell = '微信';
+    else if(/weibo/.test(ua)) shell = '微博';
+    else if(/douyin|aweme/.test(ua)) shell = '抖音';
+    else if(/alipay/.test(ua)) shell = '支付宝';
+    else if(/dingtalk/.test(ua)) shell = '钉钉';
+    else if(/lark|feishu/.test(ua)) shell = '飞书';
+    else if(/baiduboxapp/.test(ua)) shell = '百度';
+    else if(/toutiao|newsarticle/.test(ua)) shell = '今日头条';
+    else if(/xhsdiscover/.test(ua)) shell = '小红书';
+    else if(/(^|\s)qq\/[0-9]/.test(ua)) shell = 'QQ';
+    // 2) 认浏览器（含 Chrome 内核的判断要排在 chrome 前面）
+    let br = '';
+    if(/huaweibrowser|honorbrowser|hbpc/.test(ua)) br = 'huawei';
+    else if(/quark/.test(ua)) br = 'quark';
+    else if(/ucbrowser|uc web/.test(ua)) br = 'uc';
+    else if(/mqqbrowser|qqbrowser/.test(ua)) br = 'qq';
+    else if(/edga\/|edgios|edg\//.test(ua)) br = 'edge';
+    else if(/firefox|fxios/.test(ua)) br = 'firefox';
+    else if(/miuibrowser|xiaomi|oppobrowser|vivobrowser|heytapbrowser/.test(ua)) br = 'xiaomi';
+    else if(/chrome|crios/.test(ua)) br = 'chrome';
+    else if(ios) br = 'safari';
+
+    const addSteps = ios
+      ? ['点底部中间的「分享」按钮（方框 + 向上箭头）',
+         '在列表里向下滑，点「添加到主屏幕」',
+         '右上角点「添加」，回到桌面就能看到「书词斩」']
+      : ['点浏览器底部中间或右上角的菜单按钮（≡ 或 ⋮）',
+         '在菜单里点「添加到桌面」，部分版本叫「添加到主屏幕」「安装应用」',
+         '给快捷方式起名「书词斩」，点确定',
+         '回到桌面就能看到图标，点开是全屏的，和 App 一样'];
+
+    const hl = br || (ios ? 'safari' : 'chrome');
+    const tip = '装好之后再打开一次，桌面图标会显示成金色斩碎的 book 图案。';
+
+    if(shell){
+      return {env:'shell', name:shell, hl:'',
+        warn:'先在浏览器里「分享」是没用的——那个面板只是把链接发给好友，里面永远不会有「添加到桌面」。要到浏览器自己的菜单里找。',
+        s1: ios
+          ? ['点右上角的「···」按钮',
+             '选「在 Safari 中打开」；如果没有这一项，就点「复制链接」，然后打开 Safari 粘贴到地址栏']
+          : ['点右上角的「···」按钮',
+             '选「在浏览器打开」（华为手机一般会打开「华为浏览器」）'],
+        s2: addSteps, tip: tip};
+    }
+    if(ios){
+      return {env:'browser', name: this.bname(hl), hl:hl,
+        s1:addSteps, tip:'只有 iPhone / iPad 上的浏览器才有「添加到主屏幕」，微信里打不开这个入口。'};
+    }
+    if(android){
+      return {env:'browser', name:this.bname(hl), hl:hl, s1:addSteps, tip:tip};
+    }
+    return {env:'desktop', name:'电脑浏览器', hl:hl, s1:[
+      '点地址栏右侧的安装图标（⊕ 或小显示器图标）',
+      '或点右上角「⋮」→「安装应用 / 添加到主屏幕」',
+      '安装后会出现在桌面或开始菜单，可独立窗口全屏打开'
+    ], tip:'Edge、Chrome 都支持；装好后和本地 App 一样，没有地址栏。'};
   },
   open(){
     const g=this.detect();
     const box=document.getElementById('installBody');
     if(!box) return;
-    box.innerHTML='<p class="muted">检测到你正在使用 <b>'+escapeHtml(g.name)+'</b>，按下面步骤即可把「书词斩」放到桌面，像 App 一样打开：</p>'+
-      '<ol class="guide-steps">'+g.steps.map((s,i)=>'<li><span>'+(i+1)+'</span>'+escapeHtml(s)+'</li>').join('')+'</ol>'+
-      (g.tip?'<div class="guide-tip">💡 '+escapeHtml(g.tip)+'</div>':'')+
-      '<div class="guide-quick">'+
+    const titleEl=document.querySelector('#installModal .modal-head h3');
+    if(titleEl) titleEl.textContent=/iphone|ipad|ipod/i.test(navigator.userAgent)?'📲 添加到主屏幕':'📲 添加到桌面';
+    let n=0;
+    const list=arr=>'<ol class="guide-steps">'+arr.map(s=>{n++;return '<li><span>'+n+'</span>'+escapeHtml(s)+'</li>';}).join('')+'</ol>';
+    let html='<p class="muted">检测到你正在使用 <b>'+escapeHtml(g.name)+'</b>，按下面步骤就能把「书词斩」放到桌面，像 App 一样全屏打开：</p>';
+    if(g.warn) html+='<div class="guide-warn">⚠️ '+escapeHtml(g.warn)+'</div>';
+    if(g.env==='shell'){
+      html+='<div class="guide-stage">第一步 · 换成系统浏览器</div>'+list(g.s1)+
+            '<div class="guide-stage">第二步 · 在浏览器里添加到桌面</div>'+list(g.s2);
+    }else{
+      html+=list(g.s1);
+    }
+    if(g.env!=='desktop'){
+      html+='<details class="guide-more"><summary>找不到菜单按钮？各浏览器入口对照</summary><div class="guide-table">'+
+        this.BROWSERS.map(b=>'<div class="guide-row'+(b[0]===g.hl?' hl':'')+'"><b>'+escapeHtml(b[1])+'</b><span>'+escapeHtml(b[2])+'</span></div>').join('')+
+        '</div></details>';
+    }
+    if(g.tip) html+='<div class="guide-tip">💡 '+escapeHtml(g.tip)+'</div>';
+    box.innerHTML=html+'<div class="guide-quick">'+
         '<div class="guide-quick-title">🔊 发音方式 <small>切换后会自动同步到你的其它设备</small></div>'+
         '<div class="tts-modes guide-tts">'+
           '<button data-tts-mode="auto" onclick="App.setTtsMode(\'auto\')">自动</button>'+
@@ -1255,31 +1306,44 @@ const InstallGuide = {
           '<button data-tts-mode="local" onclick="App.setTtsMode(\'local\')">本地</button>'+
         '</div>'+
         '<p class="guide-quick-hint">在微信、QQ、抖音等 App 内打开时推荐选「在线」，发音走网络音频，兼容性最好。</p>'+
-        '<button class="btn btn-primary guide-install-btn" onclick="InstallGuide.quickInstall()">📲 一键添加 / 同步到桌面</button>'+
+        '<div class="guide-btn-row">'+
+          '<button class="btn btn-primary guide-install-btn" onclick="InstallGuide.quickInstall()">📲 一键添加 / 同步到桌面</button>'+
+          '<button class="btn btn-ghost" onclick="InstallGuide.copyLink()">🔗 复制链接</button>'+
+        '</div>'+
       '</div>';
     document.querySelectorAll('#installBody [data-tts-mode]').forEach(b=>b.classList.toggle('active',b.dataset.ttsMode===(state.settings.ttsMode||'auto')));
     const nb=document.getElementById('installNativeBtn'); if(nb) nb.style.display=Content.installPrompt?'inline-flex':'none';
     document.getElementById('installModal').classList.add('show');
   },
-  // 一键安装：原生安装可用就直接安装；App 内浏览器复制网址让用户粘到系统浏览器
+  // 复制当前链接：App 内浏览器里最容易走的一步
+  copyLink(){
+    const url=location.href;
+    const done=()=>App.toast('链接已复制，粘到系统浏览器地址栏打开，再用浏览器菜单「添加到桌面」');
+    const fallback=()=>{
+      const ta=document.createElement('textarea'); ta.value=url;
+      ta.style.position='fixed'; ta.style.top='-1000px'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0,url.length);
+      try{ document.execCommand('copy'); done(); }
+      catch(e){ App.toast('复制失败，请长按地址栏手动复制'); }
+      document.body.removeChild(ta);
+    };
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done).catch(fallback);
+    else fallback();
+  },
+  // 一键安装：原生安装可用就直接装；否则复制链接并给出准确的下一步
   quickInstall(){
     if(Content.installPrompt){ Content.install(); return; }
-    const ua=navigator.userAgent.toLowerCase();
-    const inApp=/micromessenger|qq\/|qqbrowser|weibo|douyin|baiduboxapp|alipay|dingtalk|feishu|toutiao|ucbrowser|uc web|quark/.test(ua);
-    if(inApp){
-      const url=location.href;
-      const done=()=>App.toast('链接已复制，请粘贴到系统浏览器打开后安装');
-      const fallbackCopy=()=>{
-        const ta=document.createElement('textarea'); ta.value=url; ta.style.position='fixed'; ta.style.opacity='0';
-        document.body.appendChild(ta); ta.select();
-        try{ document.execCommand('copy'); done(); }catch(e){ App.toast('请点右上角「···」选择「在浏览器中打开」'); }
-        document.body.removeChild(ta);
-      };
-      if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done).catch(fallbackCopy);
-      else fallbackCopy();
+    const g=this.detect();
+    if(g.env==='shell'){
+      this.copyLink();
+      setTimeout(()=>App.toast('已复制。点右上角「···」→「在浏览器打开」，再粘贴即可'), 2200);
       return;
     }
-    App.toast('请按上面步骤添加到桌面');
+    if(g.env==='browser'){
+      App.toast('这台手机的系统不支持一键装，请按上面步骤用浏览器菜单添加');
+      return;
+    }
+    App.toast('请点地址栏右侧的安装图标，或用右上角「⋮」菜单安装');
   }
 };
 
