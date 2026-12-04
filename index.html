@@ -121,6 +121,8 @@
       </div>
 
       <div class="study-body" id="studyBody">
+        <div class="swipe-hint left" id="swipeHintL">不认识</div>
+        <div class="swipe-hint right" id="swipeHintR">认识</div>
         <div class="word-card" id="wordCard">
           <div class="wc-glow"></div>
           <div class="wc-top">
@@ -128,18 +130,21 @@
             <button class="wc-star" id="fcStar" onclick="App.toggleStar()">☆</button>
           </div>
           <div class="wc-ghost" id="fcLetter">W</div>
+          <div class="wc-pic" id="fcPic"></div>
           <div class="wc-word" id="fcWord">word</div>
           <div class="wc-bottom">
             <span class="wc-phon" id="fcPhonetic">/wɜːd/</span>
             <button class="wc-speak" onclick="App.speakCurrent()" aria-label="发音">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2-3.74v7.48A4.5 4.5 0 0 0 16.5 12zm-2-8.4v2.06a6.5 6.5 0 0 1 0 12.68v2.06a8.5 8.5 0 0 0 0-16.8z"/></svg>
             </button>
+            <button class="wc-detail" onclick="Detail.open(App.currentWord())" aria-label="词条详情">⋯</button>
           </div>
         </div>
 
         <div class="ask-block" id="askBlock">
           <div class="ask-title">选出正确的中文释义</div>
           <div class="opt-list" id="studyOptions"></div>
+          <div class="ask-tip">左右滑动卡片：右滑「认识」，左滑「不认识」</div>
         </div>
 
         <div class="answer-block" id="answerBlock"></div>
@@ -532,6 +537,14 @@
         <button class="btn btn-ghost" onclick="document.getElementById('installModal').classList.remove('show')">知道了</button>
         <button class="btn btn-primary" id="installNativeBtn" style="display:none" onclick="Content.install()">立即安装</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 单词详情 -->
+  <div class="modal-mask detail-mask" id="detailModal" onclick="if(event.target===this)Detail.close()">
+    <div class="modal detail-modal">
+      <button class="detail-x" onclick="Detail.close()" aria-label="关闭">✕</button>
+      <div class="modal-body detail-body" id="detailBody"></div>
     </div>
   </div>
 

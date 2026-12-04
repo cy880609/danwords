@@ -180,6 +180,141 @@ function speak(word, rate){
   viaNet(); // auto / online：网络音频优先，兼容所有 App 内置浏览器
 }
 
+/* ==================== 词典增强：配图 + 双语例句（走 /api/dict，本地缓存） ==================== */
+const DICT_API = 'api/dict';
+const DICT_CACHE_KEY = 'shucizhan_dict_v1';
+const Dict = {
+  mem: {},
+  pending: {},
+  load(){
+    try{ this.mem = JSON.parse(localStorage.getItem(DICT_CACHE_KEY) || '{}') || {}; }
+    catch(e){ this.mem = {}; }
+  },
+  persist(){
+    try{ localStorage.setItem(DICT_CACHE_KEY, JSON.stringify(this.mem)); }catch(e){}
+  },
+  get(word){
+    if(!word) return null;
+    return this.mem[String(word).toLowerCase()] || null;
+  },
+  // 取词典数据；已缓存直接回调，失败静默
+  fetch(word, cb){
+    const key=String(word||'').toLowerCase();
+    if(!key) return;
+    const hit=this.mem[key];
+    if(hit){ if(cb) cb(hit); return; }
+    if(this.pending[key]){ this.pending[key].push(cb); return; }
+    this.pending[key]=[cb];
+    const done=(d)=>{
+      const list=this.pending[key]||[]; delete this.pending[key];
+      list.forEach(f=>{ try{ f && f(d); }catch(e){} });
+    };
+    fetch(withShare(DICT_API+'?q='+encodeURIComponent(word)))
+      .then(r=>r.json())
+      .then(d=>{
+        if(!d || !d.ok){ done(null); return; }
+        const rec={pic:d.pic||'', sentences:d.sentences||[], usphone:d.usphone||'', ukphone:d.ukphone||'', at:Date.now()};
+        this.mem[key]=rec; this.persist(); done(rec);
+      })
+      .catch(()=>done(null));
+  }
+};
+
+/* ==================== 单词详情页 ==================== */
+const Detail = {
+  word: null,
+  open(word){
+    const w=typeof word==='string' ? WORDS.find(x=>x.word===word) : word;
+    if(!w) return;
+    this.word=w;
+    const m=document.getElementById('detailModal'); if(!m) return;
+    m.classList.add('show');
+    this.render();
+    Dict.fetch(w.word, ()=>{ if(this.word===w) this.render(); });
+  },
+  close(){ const m=document.getElementById('detailModal'); if(m) m.classList.remove('show'); this.word=null; },
+  toggleStar(){
+    const w=this.word; if(!w) return;
+    const p=ensureProg(w.word); p.starred=!p.starred; save();
+    this.render();
+    const s=document.getElementById('fcStar');
+    if(s && session.current && session.current.word===w.word) s.textContent=p.starred?'★':'☆';
+    if(document.getElementById('page-book').classList.contains('active')) App.renderBook();
+    App.toast(p.starred?'已加入收藏 ⭐':'已取消收藏');
+  },
+  // 直接把词标记为已掌握（斩）
+  chop(){
+    const w=this.word; if(!w) return;
+    const p=ensureProg(w.word);
+    p.seen=(p.seen||0)+1; p.level=7; p.due=Date.now()+INTERVALS[7]*DAY; p.last=Date.now();
+    const t=getToday(); t.learned=(t.learned||0)+1;
+    state.coins=(state.coins||0)+3; save(); App.updateChrome();
+    App.toast('已斩！明天起不再出现');
+    this.close();
+    if(document.getElementById('page-book').classList.contains('active')) App.renderBook();
+    if(document.getElementById('page-shelf').classList.contains('active')) App.renderShelf();
+    if(document.getElementById('page-home').classList.contains('active')) App.renderHome();
+  },
+  render(){
+    const w=this.word; if(!w) return;
+    const box=document.getElementById('detailBody'); if(!box) return;
+    const p=getProg(w.word);
+    const d=Dict.get(w.word);
+    const lv=p?Math.min(7,p.level||0):0;
+    const lvName=LEVEL_NAMES[lv];
+    const dueTxt=!p||!p.seen ? '还没学过' : (isMastered(w.word) ? '已掌握，不再出现' : (p.due>Date.now() ? '下次复习 '+fmtAgo(p.due-Date.now()) : '现在就该复习'));
+    const sents=(d&&d.sentences)||[];
+    box.innerHTML=
+      '<div class="dt-head">'+
+        '<div class="dt-word">'+escapeHtml(w.word)+'</div>'+
+        '<button class="dt-star'+(p&&p.starred?' on':'')+'" onclick="Detail.toggleStar()" aria-label="收藏">'+(p&&p.starred?'★':'☆')+'</button>'+
+      '</div>'+
+      '<div class="dt-phon">'+
+        '<span>'+escapeHtml(w.phonetic||'')+'</span>'+
+        '<button class="dt-speak" onclick="speak(\''+escapeHtml(w.word)+'\')">🔊 发音</button>'+
+      '</div>'+
+      '<div class="dt-tags">'+
+        (w.pos?'<span class="dt-pos">'+escapeHtml(w.pos)+'</span>':'')+
+        '<span class="dt-unit">'+escapeHtml(String(w.unit||'').replace(/^读写教程2 Unit /,'Unit '))+'</span>'+
+        '<span class="dt-lv lv'+lv+'">'+lvName+'</span>'+
+      '</div>'+
+      (d&&d.pic?'<div class="dt-pic"><img src="'+escapeHtml(d.pic)+'" alt="" loading="lazy" onerror="this.parentNode.remove()"></div>':'')+
+      '<div class="dt-mean">'+escapeHtml(w.meaning||'')+'</div>'+
+      (w.definition?'<div class="dt-def">'+escapeHtml(w.definition)+'</div>':'')+
+      '<div class="dt-sec"><div class="dt-sec-t">例句</div>'+
+        (sents.length
+          ? sents.slice(0,3).map(s=>'<div class="dt-sent"><div class="en">'+highlightWord(s.en,w.word)+'</div><div class="cn">'+escapeHtml(s.cn)+'</div></div>').join('')
+          : '<div class="dt-empty">暂无例句</div>')+
+      '</div>'+
+      '<div class="dt-sec"><div class="dt-sec-t">学习记录</div>'+
+        '<div class="dt-stat">'+
+          '<div><b>'+(p?p.seen||0:0)+'</b><span>见过</span></div>'+
+          '<div><b>'+(p?p.correct||0:0)+'</b><span>答对</span></div>'+
+          '<div><b>'+(p?p.wrong||0:0)+'</b><span>答错</span></div>'+
+        '</div>'+
+        '<div class="dt-due">'+dueTxt+'</div>'+
+      '</div>'+
+      '<div class="dt-actions">'+
+        '<button class="btn btn-ghost" onclick="Detail.close()">关闭</button>'+
+        '<button class="btn btn-chop" onclick="Detail.chop()">斩了这个词</button>'+
+      '</div>';
+  }
+};
+
+function fmtAgo(ms){
+  const m=Math.round(ms/60000);
+  if(m<60) return m+' 分钟后';
+  const h=Math.round(m/60);
+  if(h<24) return h+' 小时后';
+  return Math.round(h/24)+' 天后';
+}
+function highlightWord(sentence, word){
+  const safe=escapeHtml(sentence);
+  const w=String(word||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  if(!w) return safe;
+  try{ return safe.replace(new RegExp('('+w+'\\w*)','ig'),'<mark>$1</mark>'); }catch(e){ return safe; }
+}
+
 /* ==================== App 控制器 ==================== */
 const App = {
   toast(msg){
@@ -288,6 +423,7 @@ const App = {
     }
     session={queue:queue, idx:0, correct:0, wrong:0, isReview:!!forceReview, startTs:Date.now(), answered:false, coins:0};
     document.getElementById('doneWrap').classList.remove('show');
+    this.bindSwipe();
     this.go('study');
     this.showCard();
   },
@@ -309,14 +445,42 @@ const App = {
 
     const card=document.getElementById('wordCard');
     card.style.animation='none'; void card.offsetWidth; card.style.animation='';
+    card.classList.remove('fly-left','fly-right','dragging');
+    card.style.transform='';
     const old=card.querySelector('.chop'); if(old) old.remove();
+    this.resetSwipe();
 
     document.getElementById('askBlock').style.display='block';
     const ab=document.getElementById('answerBlock');
     ab.classList.remove('show'); ab.innerHTML='';
     document.getElementById('studyFoot').innerHTML='';
     this.renderOptions(w);
+    this.renderPic(w);
     this.speakCurrent();
+    this.prefetch(session.idx+1);
+  },
+  // 卡片配图：先看缓存，没有就静默去取
+  renderPic(w){
+    const box=document.getElementById('fcPic'); if(!box) return;
+    const d=Dict.get(w.word);
+    if(d && d.pic){
+      box.innerHTML='<img src="'+escapeHtml(d.pic)+'" alt="" onerror="this.parentNode.innerHTML=\'\';this.parentNode.classList.remove(\'show\')">';
+      box.classList.add('show');
+    }else{
+      box.innerHTML=''; box.classList.remove('show');
+      Dict.fetch(w.word, rec=>{
+        if(!rec||!rec.pic) return;
+        if(!session.current || session.current.word!==w.word) return;
+        box.innerHTML='<img src="'+escapeHtml(rec.pic)+'" alt="" onerror="this.parentNode.innerHTML=\'\';this.parentNode.classList.remove(\'show\')">';
+        box.classList.add('show');
+      });
+    }
+  },
+  // 预取后面几张卡的图和例句，滑动时不卡
+  prefetch(from){
+    for(let i=from;i<Math.min(from+3,session.queue.length);i++){
+      const w=session.queue[i]; if(w) Dict.fetch(w.word);
+    }
   },
   renderOptions(w){
     const box=document.getElementById('studyOptions'); if(!box) return;
@@ -377,6 +541,17 @@ const App = {
   },
   showAnswer(w, ok){
     const box=document.getElementById('answerBlock');
+    const d=Dict.get(w.word);
+    const sents=(d&&d.sentences)||[];
+    const fill=()=>{
+      const d2=Dict.get(w.word);
+      const s2=(d2&&d2.sentences)||[];
+      const sp=document.getElementById('ansSent');
+      if(!sp) return;
+      sp.innerHTML=s2.length
+        ? '<div class="ans-sent"><div class="en">'+highlightWord(s2[0].en,w.word)+'</div><div class="cn">'+escapeHtml(s2[0].cn)+'</div></div>'
+        : '';
+    };
     box.innerHTML=
       '<div class="ans-verdict '+(ok?'ok':'no')+'">'+(ok?'✓ 斩！':'✗ 再记一次')+'</div>'+
       '<div class="ans-card">'+
@@ -385,8 +560,12 @@ const App = {
           (w.pos?'<span class="ans-pos">'+escapeHtml(w.pos)+'</span>':'')+'</div>'+
         '<div class="ans-mean">'+escapeHtml(w.meaning||'')+'</div>'+
         (w.definition?'<div class="ans-def">'+escapeHtml(w.definition)+'</div>':'')+
+        '<div id="ansSent"></div>'+
+        '<button class="ans-more" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">查看完整词条 →</button>'+
       '</div>';
     box.classList.add('show');
+    fill();
+    if(!sents.length) Dict.fetch(w.word, fill);
     const last=session.idx+1>=session.queue.length;
     document.getElementById('studyFoot').innerHTML=
       '<button class="btn btn-primary" onclick="App.nextCard()">'+(last?'完成学习':'继续')+'</button>';
@@ -422,6 +601,77 @@ const App = {
     this.go('home');
   },
   speakCurrent(){ if(session.current) speak(session.current.word); },
+  currentWord(){ return session.current ? session.current.word : ''; },
+
+  /* ---------- 手势滑动：右滑「认识」左滑「不认识」 ---------- */
+  swipeBound: false,
+  bindSwipe(){
+    if(this.swipeBound) return;
+    const card=document.getElementById('wordCard'); if(!card) return;
+    this.swipeBound=true;
+    let sx=0, sy=0, dx=0, active=false, pid=null;
+    const TH=90;
+    const setHint=(d)=>{
+      const l=document.getElementById('swipeHintL'), r=document.getElementById('swipeHintR');
+      if(l) l.style.opacity = d<-20 ? Math.min(1,(-d-20)/60) : 0;
+      if(r) r.style.opacity = d>20 ? Math.min(1,(d-20)/60) : 0;
+    };
+    const start=(x,y,id)=>{
+      if(session.answered || !session.current) return;
+      active=true; sx=x; sy=y; dx=0; pid=id;
+      card.classList.add('dragging');
+    };
+    const move=(x,y,ev)=>{
+      if(!active) return;
+      dx=x-sx;
+      if(Math.abs(dx)<8 && Math.abs(y-sy)<8) return;
+      if(ev && ev.cancelable) ev.preventDefault();
+      const rot=dx/18;
+      card.style.transform='translate('+dx+'px,'+(y-sy)*0.25+'px) rotate('+rot+'deg)';
+      setHint(dx);
+    };
+    const end=()=>{
+      if(!active) return;
+      active=false;
+      card.classList.remove('dragging');
+      setHint(0);
+      if(dx>TH) this.swipeRight();
+      else if(dx<-TH) this.swipeLeft();
+      else { card.style.transform=''; }
+      dx=0;
+    };
+    card.addEventListener('touchstart',e=>{ const t=e.touches[0]; start(t.clientX,t.clientY,t.identifier); },{passive:true});
+    card.addEventListener('touchmove',e=>{ const t=e.touches[0]; move(t.clientX,t.clientY,e); },{passive:false});
+    card.addEventListener('touchend',end);
+    card.addEventListener('touchcancel',()=>{ active=false; card.classList.remove('dragging'); card.style.transform=''; setHint(0); });
+    card.addEventListener('mousedown',e=>{ if(e.target.closest('button')) return; start(e.clientX,e.clientY,'m'); });
+    window.addEventListener('mousemove',e=>{ if(active && pid==='m') move(e.clientX,e.clientY,null); });
+    window.addEventListener('mouseup',()=>{ if(active && pid==='m') end(); });
+  },
+  resetSwipe(){
+    const l=document.getElementById('swipeHintL'), r=document.getElementById('swipeHintR');
+    if(l) l.style.opacity=0;
+    if(r) r.style.opacity=0;
+  },
+  // 右滑：认识，直接按答对处理
+  swipeRight(){
+    if(session.answered||!session.current) return;
+    const card=document.getElementById('wordCard');
+    const btn=document.querySelector('#studyOptions .opt.correct') ||
+      Array.from(document.querySelectorAll('#studyOptions .opt')).find(o=>o.dataset.val===String(session.current.meaning||'').split('；')[0].trim());
+    if(card){ card.classList.add('fly-right'); setTimeout(()=>card.classList.remove('fly-right'),260); }
+    if(btn) this.answer(btn);
+  },
+  // 左滑：不认识，直接看答案并按答错处理
+  swipeLeft(){
+    if(session.answered||!session.current) return;
+    const card=document.getElementById('wordCard');
+    const w=session.current;
+    const correct=String(w.meaning||'').split('；')[0].trim();
+    const btn=Array.from(document.querySelectorAll('#studyOptions .opt')).find(o=>o.dataset.val!==correct);
+    if(card){ card.classList.add('fly-left'); setTimeout(()=>card.classList.remove('fly-left'),260); }
+    if(btn) this.answer(btn);
+  },
   toggleStar(){
     if(!session.current) return;
     const p=ensureProg(session.current.word); p.starred=!p.starred; save();
@@ -552,11 +802,11 @@ const App = {
       const p=getProg(w.word);
       let status='new',stxt='未学习';
       if(p&&p.seen>0){ if(isMastered(w.word)){status='mastered';stxt='已掌握';}else{status='learning';stxt='学习中';} }
-      return '<div class="word-item">'+
-        '<span class="wi-star '+(p&&p.starred?'on':'')+'" onclick="App.starWord(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+'</span>'+
+      return '<div class="word-item" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">'+
+        '<span class="wi-star '+(p&&p.starred?'on':'')+'" onclick="event.stopPropagation();App.starWord(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+'</span>'+
         '<div class="wi-main"><div class="wi-word">'+escapeHtml(w.word)+'<span class="wi-phonetic">'+escapeHtml(w.phonetic||'')+'</span></div><div class="wi-meaning">'+escapeHtml(w.meaning||'')+'</div></div>'+
         '<span class="wi-unit">'+escapeHtml(String(w.unit||'').replace(/^读写教程2 Unit /,'U'))+'</span><span class="wi-status '+status+'">'+stxt+'</span>'+
-        '<span class="wi-speak" onclick="speak(\''+escapeHtml(w.word)+'\')">🔊</span>'+
+        '<span class="wi-speak" onclick="event.stopPropagation();speak(\''+escapeHtml(w.word)+'\')">🔊</span>'+
       '</div>';
     }).join(''):'<div class="card" style="text-align:center;color:var(--muted)">没有找到符合条件的单词</div>';
     let pg='';
@@ -1510,10 +1760,15 @@ const InstallGuide = {
 document.addEventListener('keydown',e=>{
   const page=document.querySelector('.page.active');
   if(page && page.id==='page-study'){
-    if(e.code==='Space'){ e.preventDefault(); App.flipCard(); }
-    if(e.key==='1')App.grade(0);
-    if(e.key==='2')App.grade(1);
-    if(e.key==='3')App.grade(2);
+    if(e.code==='Space'){ e.preventDefault(); App.nextCard(); }
+    if(e.key==='ArrowRight') App.swipeRight();
+    if(e.key==='ArrowLeft') App.swipeLeft();
+    if(e.key==='Enter' && session.answered) App.nextCard();
+    const k=e.key.toUpperCase();
+    if('ABCD'.includes(k) && !session.answered){
+      const opts=document.querySelectorAll('#studyOptions .opt');
+      const i='ABCD'.indexOf(k); if(opts[i]) App.answer(opts[i]);
+    }
   }
   if(page && page.id==='page-quiz' && quiz.active && !quiz.answered){
     const k=e.key.toUpperCase();
@@ -1522,9 +1777,11 @@ document.addEventListener('keydown',e=>{
       const i='ABCD'.indexOf(k); if(opts[i])App.checkOpt(opts[i]);
     }
   }
+  if(e.key==='Escape'){ Detail.close(); }
 });
 
 /* ==================== 初始化 ==================== */
+Dict.load();
 App.renderHome();
 App.renderSettings();
 Sync.init();
