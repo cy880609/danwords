@@ -3,15 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#10a37f">
+<meta name="theme-color" content="#3D7EFF">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="书词斩">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="书词斩：背单词应用，卡片记忆、四种测试、艾宾浩斯复习，支持自建词库与手机电脑进度同步。">
+<meta name="description" content="书词斩：看图选义式背单词，打卡日历、斩字反馈、艾宾浩斯复习，支持自建词库与多设备同步。">
 <meta property="og:title" content="书词斩">
 <meta property="og:site_name" content="书词斩">
-<meta property="og:description" content="书词斩 · 把单词斩下！支持自建词库、跨设备同步的背单词应用。">
+<meta property="og:description" content="书词斩 · 斩下每一个单词。看图选义、每日打卡、跨设备同步。">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -21,132 +21,284 @@
 <body>
 <div class="app">
   <!-- 顶部栏 -->
-  <header class="topbar">
+  <header class="topbar" id="topbar">
     <div class="brand" onclick="App.go('home')">
-      <img class="brand-icon app-logo" src="icon-192.png" alt="书词斩">
-        <div class="brand-text">
-          <strong>书词斩</strong>
-          <span>读写教程2 · 核心词汇</span>
-        </div>
+      <img class="brand-icon" src="icon-192.png" alt="书词斩">
+      <div class="brand-text">
+        <strong>书词斩</strong>
+        <span id="brandSub">读写教程2</span>
+      </div>
     </div>
     <div class="topbar-right">
-      <div class="streak-chip" title="连续学习天数">
-        <span class="fire">🔥</span><span id="topStreak">0</span> 天
-      </div>
-      <button class="sync-chip" id="syncChip" onclick="App.go('sync')" title="跨设备同步">
-        <span id="syncIcon">☁️</span><span id="syncText">同步</span>
+      <button class="pill streak-pill" onclick="App.go('profile')" title="连续打卡">
+        <span class="flame">🔥</span><b id="topStreak">0</b>
       </button>
-      <button class="btn btn-primary btn-sm" id="installBtn" style="display:none" onclick="Content.install()" title="安装到手机或电脑">📲 安装</button>
+      <button class="pill coin-pill" onclick="App.go('profile')" title="斩币">
+        <span class="coin">🪙</span><b id="topCoins">0</b>
+      </button>
       <button class="icon-btn" id="soundToggle" onclick="App.toggleSound()" title="开关发音">🔊</button>
-      <button class="icon-btn" onclick="App.go('settings')" title="设置">⚙️</button>
     </div>
   </header>
 
-  <!-- 主内容 -->
   <main class="main">
-    <!-- 首页 -->
+    <!-- ========== 学习首页 ========== -->
     <section class="page active" id="page-home">
       <div class="install-tip" id="installTip" style="display:none">
-        <span style="font-size:20px">📱</span>
-        <span onclick="InstallGuide.open()" style="flex:1;cursor:pointer">点这里查看「添加到桌面」步骤，像 App 一样全屏使用</span>
+        <span style="font-size:18px">📱</span>
+        <span onclick="InstallGuide.open()" style="flex:1;cursor:pointer">添加到桌面，像 App 一样全屏使用</span>
         <span class="x" onclick="this.parentNode.style.display='none'">✕</span>
       </div>
-      <div class="hero card">
-        <div class="hero-left">
-          <div class="hero-eyebrow">今日学习计划</div>
-          <h1 id="heroTitle">准备好了吗？开始今天的单词之旅</h1>
-          <p class="hero-sub" id="heroSub">选择单元，制定目标，每天进步一点点。</p>
-          <div class="hero-actions">
-            <button class="btn btn-primary btn-lg" onclick="App.startStudy()">▶ 开始背单词</button>
-            <button class="btn btn-ghost btn-lg" onclick="App.go('quiz')">✏️ 进入测试</button>
-            <button class="btn btn-ghost btn-lg" onclick="MyVocab.openImport()">📋 导入我的单词</button>
+
+      <div class="hello">
+        <div class="hello-date" id="helloDate">12月4日 周四</div>
+        <h1 class="hello-title" id="heroTitle">今天，斩下 20 个单词</h1>
+      </div>
+
+      <div class="plan-card">
+        <div class="plan-main">
+          <div class="plan-label">今日计划</div>
+          <div class="plan-nums">
+            <b id="planNew">20</b><i>新词</i>
+            <em></em>
+            <b id="planDue">0</b><i>复习</i>
           </div>
+          <button class="btn-start" id="startBtn" onclick="App.startStudy()">
+            <span>开始学习</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+          </button>
         </div>
-        <div class="hero-right">
-          <div class="ring-wrap">
-            <svg class="ring" viewBox="0 0 120 120">
-              <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
-              <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52"></circle>
-            </svg>
-            <div class="ring-label">
-              <strong id="ringNum">0</strong><span id="ringGoal">/ 20 词</span>
-            </div>
+        <div class="plan-ring">
+          <svg viewBox="0 0 120 120">
+            <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+            <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52"></circle>
+          </svg>
+          <div class="ring-label">
+            <strong id="ringNum">0</strong><span id="ringGoal">/ 20</span>
           </div>
-          <div class="ring-caption">今日目标</div>
         </div>
       </div>
 
-      <div class="stat-grid">
-        <div class="stat-card card"><div class="stat-icon teal">📚</div><div><div class="stat-num" id="statTotal">0</div><div class="stat-label">已学单词</div></div></div>
-        <div class="stat-card card"><div class="stat-icon green">✓</div><div><div class="stat-num" id="statMastered">0</div><div class="stat-label">已掌握</div></div></div>
-        <div class="stat-card card"><div class="stat-icon orange">⏰</div><div><div class="stat-num" id="statDue">0</div><div class="stat-label">待复习</div></div></div>
-        <div class="stat-card card"><div class="stat-icon purple">🎯</div><div><div class="stat-num" id="statRate">0%</div><div class="stat-label">正确率</div></div></div>
+      <div class="quick-row">
+        <button class="quick" onclick="App.startReview()">
+          <span class="q-icon q-review">🔄</span>
+          <b>复习</b><small id="qDue">0 词待复习</small>
+        </button>
+        <button class="quick" onclick="App.go('quiz')">
+          <span class="q-icon q-quiz">✏️</span>
+          <b>小测试</b><small>4 种题型</small>
+        </button>
+        <button class="quick" onclick="App.go('book')">
+          <span class="q-icon q-book">📒</span>
+          <b>单词本</b><small id="qBook">0 词</small>
+        </button>
       </div>
 
-      <div class="section-head">
-        <h2>选择单元</h2>
-        <span class="section-note">当前词库共 <b id="totalWords">429</b> 个核心词汇</span>
+      <div class="card calendar-card">
+        <div class="section-head">
+          <h2>打卡日历</h2>
+          <span class="section-note" id="calMeta">本月 0 天</span>
+        </div>
+        <div class="cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+        <div class="cal" id="calendar"></div>
+        <div class="cal-foot">
+          <span>连续打卡 <b id="calStreak">0</b> 天</span>
+          <span class="cal-legend"><i class="dot-l"></i>已学 <i class="dot-t"></i>今天</span>
+        </div>
       </div>
-      <div class="unit-grid" id="unitGrid"></div>
 
       <div class="card tip-card">
         <span class="tip-emoji">💡</span>
-        <div><b>学习建议</b>：百词斩式记忆 —— 先看词形听发音，再揭示释义；结合艾宾浩斯间隔复习，记得更牢。每日坚持 20 词，30 天即可拿下整本词汇。</div>
+        <div><b>怎么学最快</b>：先看单词、听发音，再从四个释义里选出正确的一个。选对即刻「斩」掉，选错会进复习。每天 20 词，一个月拿下这本词书。</div>
       </div>
     </section>
 
-    <!-- 学习页 -->
+    <!-- ========== 学习（测验式卡片） ========== -->
     <section class="page" id="page-study">
-      <div class="study-top">
-        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回</button>
-        <div class="study-progress"><div class="study-progress-bar"><div id="studyBar"></div></div><span id="studyCount">0 / 0</span></div>
-        <button class="btn btn-ghost btn-sm" onclick="App.startStudy()">↻ 重新开始</button>
+      <div class="study-head">
+        <button class="study-close" onclick="App.exitStudy()" aria-label="退出">✕</button>
+        <div class="study-bar"><div id="studyBar"></div></div>
+        <div class="study-count"><b id="studyDone">0</b><span>/</span><span id="studyTotal">20</span></div>
       </div>
-      <div class="flashcard-wrap">
-        <div class="flashcard" id="flashcard" onclick="App.flipCard()">
-          <div class="flashcard-inner">
-            <div class="flash-face flash-front">
-              <div class="fc-tag" id="fcUnit">Unit 1</div>
-              <button class="fc-star" id="fcStar" onclick="event.stopPropagation();App.toggleStar()" title="收藏">☆</button>
-              <div class="fc-letter" id="fcLetter">A</div>
-              <div class="fc-word" id="fcWord">word</div>
-              <div class="fc-phonetic" id="fcPhonetic">/wɜːd/</div>
-              <button class="fc-speak" onclick="event.stopPropagation();App.speakCurrent()" title="点击发音">🔊 听发音</button>
-              <div class="fc-hint">点击卡片查看释义</div>
-            </div>
-            <div class="flash-face flash-back">
-              <div class="fc-tag" id="fcUnitBack">Unit 1</div>
-              <div class="fc-back-word" id="fcBackWord">word</div>
-              <div class="fc-pos" id="fcPos">n.</div>
-              <div class="fc-meaning" id="fcMeaning">释义</div>
-              <div class="fc-def" id="fcDef">English definition</div>
-              <div class="fc-hint">再点一次翻回正面</div>
-            </div>
+
+      <div class="study-body" id="studyBody">
+        <div class="word-card" id="wordCard">
+          <div class="wc-glow"></div>
+          <div class="wc-top">
+            <span class="wc-unit" id="fcUnit">Unit 1</span>
+            <button class="wc-star" id="fcStar" onclick="App.toggleStar()">☆</button>
+          </div>
+          <div class="wc-ghost" id="fcLetter">W</div>
+          <div class="wc-word" id="fcWord">word</div>
+          <div class="wc-bottom">
+            <span class="wc-phon" id="fcPhonetic">/wɜːd/</span>
+            <button class="wc-speak" onclick="App.speakCurrent()" aria-label="发音">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2-3.74v7.48A4.5 4.5 0 0 0 16.5 12zm-2-8.4v2.06a6.5 6.5 0 0 1 0 12.68v2.06a8.5 8.5 0 0 0 0-16.8z"/></svg>
+            </button>
           </div>
         </div>
-        <div class="flip-controls" id="flipControls">
-          <button class="btn btn-lg btn-reveal" onclick="App.flipCard()">显示释义 👀</button>
+
+        <div class="ask-block" id="askBlock">
+          <div class="ask-title">选出正确的中文释义</div>
+          <div class="opt-list" id="studyOptions"></div>
         </div>
-        <div class="grade-controls" id="gradeControls">
-          <div class="grade-title">你记住这个词了吗？</div>
-          <div class="grade-btns">
-            <button class="btn btn-grade again" onclick="App.grade(0)"><span>😵</span><b>不认识</b><small>10分钟后重来</small></button>
-            <button class="btn btn-grade hard" onclick="App.grade(1)"><span>🤔</span><b>有印象</b><small>明天再复习</small></button>
-            <button class="btn btn-grade good" onclick="App.grade(2)"><span>😎</span><b>认识</b><small>拉长间隔</small></button>
+
+        <div class="answer-block" id="answerBlock"></div>
+      </div>
+
+      <div class="study-foot" id="studyFoot"></div>
+
+      <!-- 结算 -->
+      <div class="done-wrap" id="doneWrap">
+        <div class="done-card">
+          <div class="done-badge" id="doneBadge">🎉</div>
+          <h2 id="doneTitle">今日任务完成</h2>
+          <div class="done-grid">
+            <div><b id="doneCount">0</b><span>斩下单词</span></div>
+            <div><b id="doneAcc">0%</b><span>正确率</span></div>
+            <div><b id="doneTime">0′</b><span>用时</span></div>
+            <div><b id="doneCoin">0</b><span>获得斩币</span></div>
+          </div>
+          <div class="done-actions">
+            <button class="btn btn-primary btn-lg" onclick="App.startStudy()">再学一组</button>
+            <button class="btn btn-ghost btn-lg" onclick="App.go('home')">回到首页</button>
           </div>
         </div>
       </div>
-      <div class="kbd-tip">快捷键：<kbd>空格</kbd> 翻卡 · <kbd>1</kbd> 不认识 · <kbd>2</kbd> 有印象 · <kbd>3</kbd> 认识</div>
     </section>
 
-    <!-- 测试页 -->
-    <section class="page" id="page-quiz">
-      <div class="quiz-head">
-        <div>
-          <h2>单词测试</h2>
-          <p class="muted">四种题型，检验你的记忆成果</p>
+    <!-- ========== 复习 ========== -->
+    <section class="page" id="page-review">
+      <div class="page-head">
+        <h2>复习</h2>
+        <p class="muted">按艾宾浩斯遗忘曲线，到期的词会出现在这里</p>
+      </div>
+
+      <div class="review-hero">
+        <div class="rh-num"><b id="reviewDue">0</b><span>个词待复习</span></div>
+        <button class="btn-start small" onclick="App.startReview()">
+          <span>开始复习</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="stat3">
+        <div class="s3"><b id="reviewSoon">0</b><span>明天到期</span></div>
+        <div class="s3"><b id="reviewMastered">0</b><span>已斩</span></div>
+        <div class="s3"><b id="reviewRate">0%</b><span>复习正确率</span></div>
+      </div>
+
+      <div class="card">
+        <div class="section-head"><h2>记忆阶段</h2><span class="section-note">越靠右记得越牢</span></div>
+        <div id="levelBars" class="level-bars"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-head"><h2>明天要复习</h2><span class="section-note">提前看一眼</span></div>
+        <div id="tomorrowList" class="mini-list"></div>
+      </div>
+    </section>
+
+    <!-- ========== 词书 ========== -->
+    <section class="page" id="page-shelf">
+      <div class="page-head">
+        <h2>词书</h2>
+        <p class="muted">当前词书与参与学习的单元</p>
+      </div>
+
+      <div class="shelf-cover">
+        <div class="cover-tag">正在学习</div>
+        <h3>读写教程2</h3>
+        <p id="shelfMeta">429 词 · 6 个单元</p>
+        <div class="cover-bar"><div id="shelfBar"></div></div>
+        <div class="cover-foot">
+          <span id="shelfPct">已斩 0%</span>
+          <span id="shelfLeft">剩余 429 词</span>
         </div>
-        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
+      </div>
+
+      <div class="section-head">
+        <h2>单元</h2>
+        <span class="section-note">点一下开关学习范围</span>
+      </div>
+      <div id="unitList" class="unit-list"></div>
+
+      <div class="card">
+        <div class="section-head"><h2>我的词库</h2><span class="section-note" id="shelfMyCount">0 词</span></div>
+        <p class="muted">把 Excel、网页或笔记里的单词表整段粘贴进来，只属于你的同步码。</p>
+        <div class="btn-group wrap">
+          <button class="btn btn-primary btn-sm" onclick="MyVocab.openImport()">📋 批量导入</button>
+          <button class="btn btn-ghost btn-sm" onclick="App.go('mine')">管理我的词库</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 我的 ========== -->
+    <section class="page" id="page-profile">
+      <div class="profile-head">
+        <div class="avatar">词</div>
+        <div class="profile-id">
+          <h2 id="profileName">学习者</h2>
+          <p class="muted" id="profileSub">今天还没开始学习</p>
+        </div>
+      </div>
+
+      <div class="stat3 four">
+        <div class="s3"><b id="statStreak">0</b><span>连续天数</span></div>
+        <div class="s3"><b id="statDays">0</b><span>学习天数</span></div>
+        <div class="s3"><b id="statMastered">0</b><span>已斩单词</span></div>
+        <div class="s3"><b id="statRate">0%</b><span>正确率</span></div>
+      </div>
+
+      <div class="card">
+        <div class="section-head"><h2>学习热力图</h2><span class="section-note" id="statWeek">本周 0 次</span></div>
+        <div class="heatmap" id="heatmap"></div>
+      </div>
+
+      <div class="menu-list">
+        <button class="menu-item" onclick="App.go('settings')">
+          <span class="mi-icon i-blue">🔊</span>
+          <span class="mi-text"><b>发音与学习设置</b><small>每日目标、语速、发音方式</small></span>
+          <span class="chev">›</span>
+        </button>
+        <button class="menu-item" onclick="App.go('sync')">
+          <span class="mi-icon i-sky">☁️</span>
+          <span class="mi-text"><b>跨设备同步</b><small id="miSync">未开启 · 手机电脑进度接续</small></span>
+          <span class="chev">›</span>
+        </button>
+        <button class="menu-item" onclick="App.go('book')">
+          <span class="mi-icon i-green">📒</span>
+          <span class="mi-text"><b>单词本</b><small>搜索、收藏、按状态筛选</small></span>
+          <span class="chev">›</span>
+        </button>
+        <button class="menu-item" onclick="App.go('mine')">
+          <span class="mi-icon i-amber">📋</span>
+          <span class="mi-text"><b>我的词库</b><small>批量粘贴导入自己的单词</small></span>
+          <span class="chev">›</span>
+        </button>
+        <button class="menu-item" onclick="InstallGuide.open()">
+          <span class="mi-icon i-violet">📲</span>
+          <span class="mi-text"><b>添加到桌面</b><small>像 App 一样全屏打开</small></span>
+          <span class="chev">›</span>
+        </button>
+        <button class="menu-item" onclick="App.go('content')">
+          <span class="mi-icon i-gray">📝</span>
+          <span class="mi-text"><b>内容管理</b><small>编辑并发布云端词库</small></span>
+          <span class="chev">›</span>
+        </button>
+      </div>
+
+      <div class="btn-group wrap profile-actions">
+        <button class="btn btn-ghost btn-sm" onclick="App.exportData()">📤 导出学习数据</button>
+        <button class="btn btn-danger btn-sm" onclick="App.resetData()">🗑 清空学习记录</button>
+      </div>
+      <div class="version-note">书词斩 · 读写教程2 核心词汇 · 本地优先，云端可选</div>
+    </section>
+
+    <!-- ========== 小测试 ========== -->
+    <section class="page" id="page-quiz">
+      <div class="page-head">
+        <h2>小测试</h2>
+        <p class="muted">四种题型，检验记忆成果</p>
       </div>
       <div class="quiz-modes" id="quizModes">
         <button class="mode-card" data-mode="en2cn" onclick="App.startQuiz('en2cn')"><div class="mode-icon">🔤</div><b>看词选义</b><span>英文 → 中文</span></button>
@@ -154,11 +306,12 @@
         <button class="mode-card" data-mode="listen" onclick="App.startQuiz('listen')"><div class="mode-icon">🎧</div><b>听音辨义</b><span>听发音选中文</span></button>
         <button class="mode-card" data-mode="spell" onclick="App.startQuiz('spell')"><div class="mode-icon">⌨️</div><b>拼写测试</b><span>看释义写单词</span></button>
       </div>
+      <div class="card quiz-info" id="quizInfo"></div>
       <div class="quiz-body card" id="quizBody" style="display:none">
         <div class="quiz-top">
           <span class="quiz-badge" id="quizBadge">看词选义</span>
           <span class="quiz-counter"><b id="quizIdx">1</b> / <span id="quizTotal">10</span></span>
-          <button class="btn btn-ghost btn-sm" onclick="App.quitQuiz()">结束测试</button>
+          <button class="btn btn-ghost btn-sm" onclick="App.quitQuiz()">结束</button>
         </div>
         <div class="quiz-progress"><div id="quizBar"></div></div>
         <div class="quiz-question" id="quizQuestion"></div>
@@ -169,76 +322,35 @@
       <div class="quiz-result card" id="quizResult" style="display:none"></div>
     </section>
 
-    <!-- 复习页 -->
-    <section class="page" id="page-review">
-      <div class="quiz-head">
-        <div><h2>间隔复习</h2><p class="muted">基于艾宾浩斯记忆曲线，到期的单词在这里</p></div>
-        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
-      </div>
-      <div class="review-summary card">
-        <div class="review-stat"><strong id="reviewDue">0</strong><span>待复习</span></div>
-        <div class="review-stat"><strong id="reviewSoon">0</strong><span>明天到期</span></div>
-        <div class="review-stat"><strong id="reviewMastered">0</strong><span>已掌握</span></div>
-        <button class="btn btn-primary" onclick="App.startReview()">开始复习 →</button>
-      </div>
-      <div class="card">
-        <div class="section-head"><h2>记忆阶段分布</h2></div>
-        <div id="levelBars" class="level-bars"></div>
-      </div>
-      <div class="card">
-        <div class="section-head"><h2>明天要复习的词</h2><span class="section-note">提前预览</span></div>
-        <div id="tomorrowList" class="mini-list"></div>
-      </div>
-    </section>
-
-    <!-- 单词本页 -->
+    <!-- ========== 单词本 ========== -->
     <section class="page" id="page-book">
-      <div class="quiz-head">
-        <div><h2>我的单词本</h2><p class="muted">收藏、搜索、管理所有单词</p></div>
-        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
+      <div class="page-head">
+        <h2>单词本</h2>
+        <p class="muted">搜索、收藏、按状态筛选</p>
       </div>
       <div class="book-toolbar card">
         <input type="text" id="searchInput" class="search-input" placeholder="🔍 搜索单词或释义..." oninput="App.renderBook()">
-        <select id="bookFilter" class="select" onchange="App.renderBook()">
-          <option value="all">全部单词</option>
-          <option value="starred">⭐ 已收藏</option>
-          <option value="learning">学习中</option>
-          <option value="mastered">✓ 已掌握</option>
-          <option value="new">未学习</option>
-        </select>
-        <select id="bookUnit" class="select" onchange="App.renderBook()"><option value="all">所有单元</option></select>
-        <span class="book-count" id="bookCount"></span>
+        <div class="toolbar-row">
+          <select id="bookFilter" class="select" onchange="App.renderBook()">
+            <option value="all">全部单词</option>
+            <option value="starred">⭐ 已收藏</option>
+            <option value="learning">学习中</option>
+            <option value="mastered">✓ 已掌握</option>
+            <option value="new">未学习</option>
+          </select>
+          <select id="bookUnit" class="select" onchange="App.renderBook()"><option value="all">所有单元</option></select>
+          <span class="book-count" id="bookCount"></span>
+        </div>
       </div>
       <div class="word-list" id="wordList"></div>
       <div class="pagination" id="pagination"></div>
     </section>
 
-    <!-- 统计页 -->
-    <section class="page" id="page-stats">
-      <div class="quiz-head">
-        <div><h2>学习统计</h2><p class="muted">坚持的每一天都算数</p></div>
-        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
-      </div>
-      <div class="stat-grid stat-grid-3">
-        <div class="stat-card card"><div class="stat-icon teal">📅</div><div><div class="stat-num" id="statDays">0</div><div class="stat-label">学习天数</div></div></div>
-        <div class="stat-card card"><div class="stat-icon orange">🔥</div><div><div class="stat-num" id="statStreak">0</div><div class="stat-label">连续打卡</div></div></div>
-        <div class="stat-card card"><div class="stat-icon purple">⚡</div><div><div class="stat-num" id="statWeek">0</div><div class="stat-label">本周学习</div></div></div>
-      </div>
-      <div class="card">
-        <div class="section-head"><h2>学习热力图</h2><span class="section-note">最近 12 周</span></div>
-        <div class="heatmap" id="heatmap"></div>
-      </div>
-      <div class="card">
-        <div class="section-head"><h2>各单元掌握进度</h2></div>
-        <div id="unitProgress" class="unit-progress"></div>
-      </div>
-    </section>
-
-    <!-- 同步页 -->
+    <!-- ========== 同步 ========== -->
     <section class="page" id="page-sync">
-      <div class="quiz-head">
-        <div><h2>跨设备同步</h2><p class="muted">设一个专属同步码，手机 / 电脑进度自动跟随</p></div>
-        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
+      <div class="page-head">
+        <h2>跨设备同步</h2>
+        <p class="muted">设一个专属同步码，手机 / 电脑进度自动跟随</p>
       </div>
 
       <div class="card sync-card" id="syncLoggedOut">
@@ -263,16 +375,16 @@
           <button class="btn btn-primary" onclick="Sync.upload()">⬆️ 上传本机进度</button>
           <button class="btn btn-ghost" onclick="Sync.download()">⬇️ 下载云端进度</button>
         </div>
-        <div class="sync-tip">在新设备上：输入同一同步码 → 点「下载云端进度」，即可接续学习。<br>换设备前想保存最新记录：点「上传本机进度」。</div>
+        <div class="sync-tip">换设备前想保存最新记录：点「上传本机进度」。<br>新设备上：输入同一同步码 → 点「下载云端进度」即可接续。</div>
         <button class="btn btn-danger btn-sm" onclick="Sync.logout()">关闭同步</button>
       </div>
     </section>
 
-    <!-- 设置页 -->
+    <!-- ========== 设置 ========== -->
     <section class="page" id="page-settings">
-      <div class="quiz-head">
-        <div><h2>设置</h2><p class="muted">个性化你的学习体验</p></div>
-        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
+      <div class="page-head">
+        <h2>发音与学习</h2>
+        <p class="muted">这些设置会跟随同步码同步到其它设备</p>
       </div>
       <div class="card settings-card">
         <div class="setting-row">
@@ -284,45 +396,30 @@
           <div class="stepper"><button onclick="App.changeRate(-0.1)">−</button><span id="rateValue">0.9</span><button onclick="App.changeRate(0.1)">＋</button></div>
         </div>
         <div class="setting-row">
-          <div><b>发音方式</b><p class="muted">自动适配所有浏览器；在线发音在微信、QQ、华为浏览器等内置浏览器中同样可用</p></div>
+          <div><b>发音方式</b><p class="muted">在线发音在微信、QQ、华为浏览器里同样可用</p></div>
           <div class="tts-modes">
             <button data-tts-mode="auto" onclick="App.setTtsMode('auto')">自动</button>
             <button data-tts-mode="online" onclick="App.setTtsMode('online')">在线</button>
             <button data-tts-mode="local" onclick="App.setTtsMode('local')">本地</button>
           </div>
         </div>
-        <div class="setting-row">
+        <div class="setting-row column">
           <div><b>参与学习的单元</b><p class="muted">未选中的单元不参与学习和测试</p></div>
           <div class="unit-checks" id="unitChecks"></div>
-        </div>
-        <div class="setting-row">
-          <div><b>我的词库</b><p class="muted">批量粘贴导入自己的单词，跨设备同步</p></div>
-          <button class="btn btn-primary btn-sm" onclick="App.go('mine')">📋 批量导入</button>
-        </div>
-        <div class="setting-row">
-          <div><b>内容更新</b><p class="muted">在线编辑共享词库，发布后所有设备自动更新</p></div>
-          <button class="btn btn-ghost btn-sm" onclick="App.go('content')">📝 内容管理</button>
-        </div>
-        <div class="setting-row">
-          <div><b>学习数据</b><p class="muted">导出备份或清空所有学习记录</p></div>
-          <div class="btn-group">
-            <button class="btn btn-ghost btn-sm" onclick="App.exportData()">📤 导出</button>
-            <button class="btn btn-danger btn-sm" onclick="App.resetData()">🗑 清空</button>
-          </div>
         </div>
       </div>
       <div class="about-note">词库来源：《读写教程2》核心词汇，由 38 张书页照片提取整理。可在「内容管理」中随时增改词条并发布到云端。</div>
     </section>
 
-    <!-- 我的词库页 -->
+    <!-- ========== 我的词库 ========== -->
     <section class="page" id="page-mine">
-      <div class="quiz-head">
-        <div><h2>我的词库</h2><p class="muted">每个人都能导入自己的单词，只属于你的同步码</p></div>
-        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
+      <div class="page-head">
+        <h2>我的词库</h2>
+        <p class="muted">每个人都能导入自己的单词，只属于你的同步码</p>
       </div>
       <div class="card mine-card">
         <div class="section-head"><h2>批量导入</h2><span class="section-note" id="myWordCount">0</span></div>
-        <p class="muted">把单词表直接从 Excel / 网页 / 笔记里复制，一次性粘贴进来即可，不用再一个个添加。</p>
+        <p class="muted">把单词表直接从 Excel / 网页 / 笔记里复制，一次性粘贴进来即可。</p>
         <div class="btn-group wrap">
           <button class="btn btn-primary btn-sm" onclick="MyVocab.openImport()">📋 粘贴批量导入</button>
           <button class="btn btn-ghost btn-sm" onclick="document.getElementById('myFile').click()">📥 导入文件</button>
@@ -339,11 +436,11 @@
       </div>
     </section>
 
-    <!-- 内容管理页 -->
+    <!-- ========== 内容管理 ========== -->
     <section class="page" id="page-content">
-      <div class="quiz-head">
-        <div><h2>内容管理</h2><p class="muted">编辑词库并发布到云端，所有人下次打开自动看到新内容</p></div>
-        <button class="btn btn-ghost btn-sm" onclick="App.go('home')">← 返回首页</button>
+      <div class="page-head">
+        <h2>内容管理</h2>
+        <p class="muted">编辑词库并发布到云端，所有人下次打开自动看到新内容</p>
       </div>
       <div class="card admin-card">
         <div class="section-head"><h2>云端词库</h2><span class="section-note" id="contentMeta"></span></div>
@@ -364,7 +461,7 @@
         <div class="admin-note">发布后所有设备会在打开页面时自动拉取最新词库；学习进度按单词保存，更新词库不会丢失进度。</div>
       </div>
       <div class="card admin-card">
-        <div class="section-head"><h2>快速添加单词</h2><span class="section-note">添加到上方列表后记得点「发布到云端」</span></div>
+        <div class="section-head"><h2>快速添加单词</h2><span class="section-note">添加后记得点「发布到云端」</span></div>
         <div class="word-form">
           <select id="newUnit" class="select"></select>
           <input id="newWord" class="search-input" placeholder="单词 *">
@@ -378,14 +475,24 @@
     </section>
   </main>
 
-  <!-- 底部导航（移动端） -->
-  <nav class="bottom-nav">
-    <button data-page="home" onclick="App.go('home')"><span>🏠</span>首页</button>
-    <button data-page="study" onclick="App.startStudy()"><span>📖</span>学习</button>
-    <button data-page="quiz" onclick="App.go('quiz')"><span>✏️</span>测试</button>
-    <button data-page="review" onclick="App.go('review')"><span>🔄</span>复习</button>
-    <button data-page="book" onclick="App.go('book')"><span>📒</span>单词本</button>
-    <button data-page="mine" onclick="App.go('mine')"><span>📋</span>我的词库</button>
+  <!-- 底部导航 -->
+  <nav class="tabbar">
+    <button data-page="home" onclick="App.go('home')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10a2 2 0 0 1 2 2v14a1.5 1.5 0 0 0-1.5-1.5h-5A1.5 1.5 0 0 1 4 17V5.5Z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H14a2 2 0 0 0-2 2v14a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 0 20 17V5.5Z"/></svg>
+      <span>学习</span>
+    </button>
+    <button data-page="review" onclick="App.go('review')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.6 5.9"/><path d="M20 4v7h-7"/></svg>
+      <span>复习</span>
+    </button>
+    <button data-page="shelf" onclick="App.go('shelf')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"/><path d="M17 8h2a2 2 0 0 1 2 2v10h-4"/><path d="M8 8h6M8 12h6"/></svg>
+      <span>词书</span>
+    </button>
+    <button data-page="profile" onclick="App.go('profile')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/></svg>
+      <span>我的</span>
+    </button>
   </nav>
 
   <!-- 批量导入弹窗 -->
@@ -419,7 +526,7 @@
   <!-- 添加到主屏幕引导 -->
   <div class="modal-mask" id="installModal" onclick="if(event.target===this)this.classList.remove('show')">
     <div class="modal" style="width:min(480px,100%)">
-      <div class="modal-head"><h3>📲 添加到主屏幕</h3><button class="icon-btn" onclick="document.getElementById('installModal').classList.remove('show')">✕</button></div>
+      <div class="modal-head"><h3>📲 添加到桌面</h3><button class="icon-btn" onclick="document.getElementById('installModal').classList.remove('show')">✕</button></div>
       <div class="modal-body" id="installBody"></div>
       <div class="modal-foot">
         <button class="btn btn-ghost" onclick="document.getElementById('installModal').classList.remove('show')">知道了</button>
@@ -428,14 +535,12 @@
     </div>
   </div>
 
-  <!-- 提示条 -->
   <div class="toast" id="toast"></div>
 </div>
 
 <script src="data.js"></script>
 <script src="app.js"></script>
 <script>
-// 注册 Service Worker（离线可用），仅在支持的浏览器生效
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('./sw.js').catch(function () {});
