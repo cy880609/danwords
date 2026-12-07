@@ -85,7 +85,7 @@
         </button>
         <button class="quick" onclick="App.go('quiz')">
           <span class="q-icon q-quiz">✏️</span>
-          <b>小测试</b><small>6 种题型</small>
+          <b>小测试</b><small>7 种题型</small>
         </button>
         <button class="quick" onclick="App.go('book')">
           <span class="q-icon q-book">📒</span>
@@ -171,6 +171,7 @@
             <button class="btn btn-primary btn-lg" onclick="App.startStudy()">再学一组</button>
             <button class="btn btn-ghost btn-lg" onclick="App.go('home')">回到首页</button>
           </div>
+          <button class="done-share" onclick="ShareCard.open()">🖼️ 生成学习报告</button>
         </div>
       </div>
     </section>
@@ -284,9 +285,19 @@
           <span class="mi-text"><b>错题本</b><small id="miWrong">答错的词集中再练</small></span>
           <span class="chev">›</span>
         </button>
+        <button class="menu-item" onclick="App.go('badge')">
+          <span class="mi-icon i-amber">🏅</span>
+          <span class="mi-text"><b>成就</b><small id="miBadge">解锁成就领取斩币</small></span>
+          <span class="chev">›</span>
+        </button>
         <button class="menu-item" onclick="App.go('mine')">
           <span class="mi-icon i-amber">📋</span>
           <span class="mi-text"><b>我的词库</b><small>批量粘贴导入自己的单词</small></span>
+          <span class="chev">›</span>
+        </button>
+        <button class="menu-item" onclick="ShareCard.open()">
+          <span class="mi-icon i-sky">🖼️</span>
+          <span class="mi-text"><b>生成学习报告</b><small>把打卡成果做成图片分享</small></span>
           <span class="chev">›</span>
         </button>
         <button class="menu-item" onclick="InstallGuide.open()">
@@ -308,11 +319,34 @@
       <div class="version-note">书词斩 · 读写教程2 核心词汇 · 本地优先，云端可选</div>
     </section>
 
+    <!-- ========== 成就 ========== -->
+    <section class="page" id="page-badge">
+      <div class="page-head">
+        <h2>成就</h2>
+        <p class="muted" id="badgeHead">已解锁 0 / 12</p>
+      </div>
+      <div class="card badge-hero">
+        <div class="bh-left">
+          <div class="bh-title">斩币余额</div>
+          <div class="bh-coins"><span class="coin">🪙</span><b id="badgeCoins">0</b></div>
+          <div class="bh-note">解锁成就即可领取斩币</div>
+        </div>
+        <div class="bh-right">
+          <svg viewBox="0 0 120 120">
+            <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+            <circle class="ring-fg" id="badgeBar" cx="60" cy="60" r="52"></circle>
+          </svg>
+          <div class="ring-label"><strong>🏅</strong></div>
+        </div>
+      </div>
+      <div class="badge-list" id="badgeList"></div>
+    </section>
+
     <!-- ========== 小测试 ========== -->
     <section class="page" id="page-quiz">
       <div class="page-head">
         <h2>小测试</h2>
-        <p class="muted">六种题型，检验记忆成果</p>
+        <p class="muted">七种题型，检验记忆成果</p>
       </div>
       <div class="quiz-modes" id="quizModes">
         <button class="mode-card" data-mode="en2cn" onclick="App.startQuiz('en2cn')"><div class="mode-icon">🔤</div><b>看词选义</b><span>英文 → 中文</span></button>
@@ -321,6 +355,7 @@
         <button class="mode-card" data-mode="spell" onclick="App.startQuiz('spell')"><div class="mode-icon">⌨️</div><b>拼写测试</b><span>看释义写单词</span></button>
         <button class="mode-card" data-mode="pic2word" onclick="App.startQuiz('pic2word')"><div class="mode-icon">🖼️</div><b>看图选词</b><span>图片 → 英文</span></button>
         <button class="mode-card" data-mode="word2pic" onclick="App.startQuiz('word2pic')"><div class="mode-icon">🎯</div><b>看词选图</b><span>英文 → 图片</span></button>
+        <button class="mode-card" data-mode="cloze" onclick="App.startQuiz('cloze')"><div class="mode-icon">🧩</div><b>例句填空</b><span>句子 → 单词</span></button>
       </div>
       <div class="card quiz-info" id="quizInfo"></div>
       <div class="quiz-body card" id="quizBody" style="display:none">
@@ -443,9 +478,22 @@
             <button data-tts-mode="local" onclick="App.setTtsMode('local')">本地</button>
           </div>
         </div>
+        <div class="setting-row">
+          <div><b>每日提醒</b><p class="muted" id="remindNote">开启后每天定时提醒你来斩词</p></div>
+          <div class="remind-ctl">
+            <input type="time" id="remindTime" class="time-input" value="20:00" onchange="Remind.setTime(this.value)">
+            <button class="switch" id="remindToggle" aria-pressed="false" onclick="if(state.settings.remindOn)Remind.disable();else Remind.enable()"></button>
+          </div>
+        </div>
         <div class="setting-row column">
           <div><b>参与学习的单元</b><p class="muted">未选中的单元不参与学习和测试</p></div>
           <div class="unit-checks" id="unitChecks"></div>
+        </div>
+      </div>
+      <div class="card settings-card">
+        <div class="setting-row">
+          <div><b>学习报告</b><p class="muted">把打卡成果生成一张图片，可以保存或分享</p></div>
+          <button class="btn btn-ghost btn-sm" onclick="ShareCard.open()">生成报告</button>
         </div>
       </div>
       <div class="about-note">词库来源：《读写教程2》核心词汇，由 38 张书页照片提取整理。可在「内容管理」中随时增改词条并发布到云端。</div>
@@ -580,6 +628,32 @@
     <div class="modal detail-modal">
       <button class="detail-x" onclick="Detail.close()" aria-label="关闭">✕</button>
       <div class="modal-body detail-body" id="detailBody"></div>
+    </div>
+  </div>
+
+  <!-- 成就解锁弹窗 -->
+  <div class="modal-mask" id="badgeModal" onclick="if(event.target===this)Badge.claim()">
+    <div class="modal badge-modal">
+      <div class="bm-burst"></div>
+      <div class="bm-icon" id="badgeIcon">🏅</div>
+      <div class="bm-tip">成就解锁</div>
+      <h3 id="badgeName">第一斩</h3>
+      <p id="badgeDesc">第一次学完一组单词</p>
+      <div class="bm-coin"><span class="coin">🪙</span><b id="badgeCoin">+10</b></div>
+      <div class="bm-more" id="badgeMore"></div>
+      <button class="btn btn-primary btn-lg" onclick="Badge.claim()">领取奖励</button>
+    </div>
+  </div>
+
+  <!-- 学习报告分享 -->
+  <div class="modal-mask" id="shareModal" onclick="if(event.target===this)ShareCard.close()">
+    <div class="modal share-modal">
+      <div class="modal-head"><h3>🖼️ 学习报告</h3><button class="icon-btn" onclick="ShareCard.close()">✕</button></div>
+      <div class="modal-body" id="shareBody"></div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="ShareCard.save()">保存图片</button>
+        <button class="btn btn-primary" onclick="ShareCard.share()">分享</button>
+      </div>
     </div>
   </div>
 

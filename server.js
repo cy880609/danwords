@@ -227,10 +227,17 @@ function scheduleDictFlush() {
 }
 function stripTags(s) { return String(s || '').replace(/<[^>]+>/g, ''); }
 
+const DICT_VER = 2;   // 缓存结构版本，升级后旧缓存自动重新抓取
+
 function parseDict(word, d) {
-  const out = { word: word, pic: '', sentences: [], usphone: '', ukphone: '' };
+  const out = {
+    v: DICT_VER, word: word, pic: '', sentences: [], usphone: '', ukphone: '',
+    exam: [], syno: [], rels: [], etym: '', ee: [], media: [], wfs: []
+  };
   const pics = d && d.pic_dict && d.pic_dict.pic;
   if (Array.isArray(pics) && pics.length) out.pic = String(pics[0].image || pics[0].url || '').replace(/\?$/, '');
+
+  // 双语例句
   const sp = d && d.blng_sents_part && d.blng_sents_part['sentence-pair'];
   if (Array.isArray(sp)) {
     for (const it of sp) {
@@ -240,16 +247,92 @@ function parseDict(word, d) {
       if (out.sentences.length >= 5) break;
     }
   }
-  const ec = d && d.ec && d.ec.word;
-  if (Array.isArray(ec) && ec.length) {
-    out.usphone = ec[0].usphone || '';
-    out.ukphone = ec[0].ukphone || '';
+
+  // 音标 + 考试标签 + 词形变化
+  const ec = d && d.ec;
+  if (ec && Array.isArray(ec.word) && ec.word.length) {
+    out.usphone = ec.word[0].usphone || '';
+    out.ukphone = ec.word[0].ukphone || '';
+    const wfs = ec.word[0].wfs;
+    if (Array.isArray(wfs)) {
+      for (const f of wfs) {
+        if (f && f.wf && f.wf.name && f.wf.value) out.wfs.push({ name: String(f.wf.name), value: String(f.wf.value) });
+        if (out.wfs.length >= 8) break;
+      }
+    }
+  }
+  if (ec && Array.isArray(ec.exam_type)) out.exam = ec.exam_type.slice(0, 6).map(String);
+
+  // 同义词
+  const synos = d && d.syno && d.syno.synos;
+  if (Array.isArray(synos)) {
+    for (const g of synos) {
+      const s = g && g.syno; if (!s) continue;
+      const ws = Array.isArray(s.ws) ? s.ws.map(x => x && x.w).filter(Boolean).slice(0, 6) : [];
+      if (ws.length) out.syno.push({ pos: String(s.pos || ''), words: ws, tran: String(s.tran || '') });
+      if (out.syno.length >= 3) break;
+    }
+  }
+
+  // 同根词 / 派生词
+  const rels = d && d.rel_word && d.rel_word.rels;
+  if (Array.isArray(rels)) {
+    for (const g of rels) {
+      const r = g && g.rel; if (!r || !Array.isArray(r.words)) continue;
+      const ws = [];
+      for (const x of r.words) {
+        if (x && x.word) ws.push({ word: String(x.word), tran: stripTags(x.tran || '').trim() });
+        if (ws.length >= 8) break;
+      }
+      if (ws.length) out.rels.push({ pos: String(r.pos || ''), words: ws });
+      if (out.rels.length >= 4) break;
+    }
+  }
+
+  // 词源（记忆法）
+  const ety = d && d.etym && d.etym.etyms;
+  const zh = ety && Array.isArray(ety.zh) ? ety.zh : (ety && Array.isArray(ety.en) ? ety.en : []);
+  for (const e of zh) {
+    if (e && e.value) { out.etym = String(e.value).replace(/\s*\n\s*/g, '\n').trim(); break; }
+  }
+
+  // 英英释义（WordNet）
+  const eeTrs = d && d.ee && d.ee.word && d.ee.word.trs;
+  if (Array.isArray(eeTrs)) {
+    for (const g of eeTrs) {
+      if (!g || !Array.isArray(g.tr)) continue;
+      const defs = [];
+      for (const t of g.tr) {
+        const l = t && t.l && t.l.i;
+        if (typeof l === 'string' && l) defs.push(l);
+        if (defs.length >= 2) break;
+      }
+      if (defs.length) out.ee.push({ pos: String(g.pos || ''), defs: defs });
+      if (out.ee.length >= 3) break;
+    }
+  }
+
+  // 原声例句（VOA/BBC 等，带真实音频）
+  const ms = d && d.media_sents_part && d.media_sents_part.sent;
+  if (Array.isArray(ms)) {
+    for (const it of ms) {
+      const eng = stripTags(it.eng || '').trim();
+      if (!eng) continue;
+      const sn = it.snippets && Array.isArray(it.snippets.snippet) ? it.snippets.snippet[0] : null;
+      const url = sn && sn.streamUrl ? String(sn.streamUrl) : '';
+      if (!url) continue;
+      out.media.push({ en: eng, audio: url, source: String((sn && sn.source) || ''), dur: Number((sn && sn.duration) || 0) });
+      if (out.media.length >= 3) break;
+    }
   }
   return out;
 }
 
 function fetchDict(word) {
-  const dicts = encodeURIComponent(JSON.stringify({ count: 99, dicts: [['ec', 'blng_sents_part', 'pic_dict']] }));
+  const dicts = encodeURIComponent(JSON.stringify({
+    count: 99,
+    dicts: [['ec', 'blng_sents_part', 'pic_dict', 'rel_word', 'etym', 'syno', 'ee', 'media_sents_part', 'word_form']]
+  }));
   const url = 'https://dict.youdao.com/jsonapi?xmlVersion=5.1&client=mobile&q=' +
     encodeURIComponent(word) + '&dicts=' + dicts;
   return new Promise((resolve, reject) => {
@@ -277,10 +360,10 @@ function fetchDict(word) {
 function handleDict(req, res, url) {
   const word = String(url.searchParams.get('q') || '').trim();
   if (!word || word.length > 60) return send(res, { ok: false, error: '缺少单词' }, 400);
-  if (!/^[A-Za-z][A-Za-z'’\-. ]*$/.test(word)) return send(res, { ok: true, word: word, pic: '', sentences: [] });
+  if (!/^[A-Za-z][A-Za-z'’\-. ]*$/.test(word)) return send(res, { ok: true, v: DICT_VER, word: word, pic: '', sentences: [] });
   const key = word.toLowerCase();
   const hit = dictMem[key];
-  if (hit && (hit.pic || (hit.sentences && hit.sentences.length))) {
+  if (hit && hit.v === DICT_VER && (hit.pic || (hit.sentences && hit.sentences.length))) {
     return send(res, Object.assign({ ok: true, cached: true }, hit));
   }
   fetchDict(word).then(d => {
