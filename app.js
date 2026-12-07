@@ -28,7 +28,7 @@ const defaultState = () => ({
   // 已领取的成就 id -> 时间戳
   badges: {},
   // 累计统计
-  stats: { bestStreak: 0, perfectQuiz: 0, totalQuiz: 0, chopCount: 0 },
+  stats: { bestStreak: 0, perfectQuiz: 0, totalQuiz: 0, chopCount: 0, pronounce: { good: 0, fair: 0, bad: 0 } },
   // 考试计划：{ name, examDate, total, goalSynced }
   plan: { name: '', examDate: '', total: 0, goalSynced: false }
 });
@@ -55,7 +55,8 @@ function load(){
     s.prog = s.prog || {}; s.history = s.history || {};
     s.coins = s.coins || 0;
     s.badges = s.badges || {};
-    s.stats = Object.assign({ bestStreak:0, perfectQuiz:0, totalQuiz:0, chopCount:0 }, s.stats||{});
+    s.stats = Object.assign({ bestStreak:0, perfectQuiz:0, totalQuiz:0, chopCount:0, pronounce:{good:0,fair:0,bad:0} }, s.stats||{});
+    s.stats.pronounce = Object.assign({good:0,fair:0,bad:0}, s.stats.pronounce||{});
     s.plan = Object.assign({ name:'', examDate:'', total:0, goalSynced:false }, s.plan||{});
     return s;
   }catch(e){ return defaultState(); }
@@ -357,6 +358,7 @@ const Detail = {
         '<span>'+escapeHtml(w.phonetic||'')+'</span>'+
         (d&&d.usphone?'<span class="dt-ph2">美 '+escapeHtml(d.usphone)+'</span>':'')+
         '<button class="dt-speak" onclick="speak(\''+escapeHtml(w.word)+'\')">🔊 发音</button>'+
+        '<button class="dt-speak" onclick="Speak.open(\''+escapeHtml(w.word)+'\')">🎤 跟读</button>'+
       '</div>'+
       '<div class="dt-tags">'+
         (w.pos?'<span class="dt-pos">'+escapeHtml(w.pos)+'</span>':'')+
@@ -1188,6 +1190,144 @@ const Stats = {
   }
 };
 
+/* ==================== 跟读练习：语音识别打分 + 录音回放 + 自评 ==================== */
+const Speak = {
+  word:null, rec:null, recording:false, recorder:null, chunks:[], audioUrl:'', result:null,
+  open(word){
+    if(!word) return;
+    this.word=word; this.result=null; this.audioUrl=''; this.chunks=[];
+    const m=document.getElementById('speakModal'); if(!m) return;
+    m.classList.add('show'); this.render();
+  },
+  close(){
+    this.stopRec();
+    if(this.recording){ try{ this.recorder.stop(); }catch(e){} }
+    this.recording=false;
+    const m=document.getElementById('speakModal'); if(m) m.classList.remove('show');
+  },
+  render(){
+    const box=document.getElementById('speakBody'); if(!box || !this.word) return;
+    const w=typeof this.word==='string'?WORDS.find(x=>x.word===this.word):this.word;
+    const word=w?w.word:String(this.word);
+    const phon=w?w.phonetic:'';
+    const mean=w?String(w.meaning||'').split('；')[0]:'';
+    const d=typeof Dict!=='undefined'?Dict.get(word):null;
+    const hasSR=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+    const hasRec=!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+    box.innerHTML=
+      '<div class="sp-word">'+escapeHtml(word)+'</div>'+
+      '<div class="sp-phon">'+escapeHtml(phon||'')+(d&&d.usphone?' · 美 '+escapeHtml(d.usphone):'')+'</div>'+
+      '<div class="sp-mean">'+escapeHtml(mean)+'</div>'+
+      '<button class="sp-play" onclick="Speak.play()">🔊 先听标准发音</button>'+
+      '<div class="sp-status" id="spStatus">'+(hasSR?'点击「语音打分」，读出上面的单词':'当前浏览器不支持语音识别，可录音回放或自己评分')+'</div>'+
+      '<div class="sp-score" id="spScore"></div>'+
+      '<div class="sp-actions">'+
+        (hasSR?'<button class="sp-btn primary" id="spRecBtn" onclick="Speak.recognize()">🎤 语音打分</button>':'')+
+        (hasRec?'<button class="sp-btn" id="spRecordBtn" onclick="Speak.record()">⏺ 录音回放</button>':'')+
+      '</div>'+
+      '<div class="sp-replay" id="spReplay"></div>'+
+      '<div class="sp-self"><span>自己评一下</span><div>'+
+        '<button onclick="Speak.rate(\'good\')">😄 读得准</button>'+
+        '<button onclick="Speak.rate(\'fair\')">🙂 还行</button>'+
+        '<button onclick="Speak.rate(\'bad\')">😅 再练练</button>'+
+      '</div></div>'+
+      '<div class="sp-tip">发音练习不会计入复习计划，随时可以练</div>';
+  },
+  play(){ speak(this.word&&this.word.word?this.word.word:this.word); },
+  target(){ return this.word&&this.word.word?this.word.word:String(this.word||''); },
+  setStatus(t){ const e=document.getElementById('spStatus'); if(e) e.textContent=t; },
+  similarity(a,b){
+    const norm=s=>String(s||'').toLowerCase().replace(/[^a-z']/g,'');
+    a=norm(a); b=norm(b);
+    if(!a||!b) return 0;
+    const m=a.length,n=b.length;
+    const dp=Array.from({length:m+1},()=>new Array(n+1).fill(0));
+    for(let i=0;i<=m;i++)dp[i][0]=i;
+    for(let j=0;j<=n;j++)dp[0][j]=j;
+    for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)
+      dp[i][j]=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+    return Math.max(0,Math.round((1-dp[m][n]/Math.max(m,n))*100));
+  },
+  stopRec(){ if(this.rec){ try{ this.rec.abort(); }catch(e){} this.rec=null; } },
+  recognize(){
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){ this.setStatus('当前浏览器不支持语音识别'); return; }
+    const target=this.word&&this.word.word?this.word.word:this.word;
+    try{
+      this.stopRec();
+      const r=new SR();
+      r.lang='en-US'; r.interimResults=false; r.maxAlternatives=5; r.continuous=false;
+      r.onstart=()=>{ this.setStatus('正在听…请大声读出 '+target); this.btnState('spRecBtn','🎧 聆听中…',true); };
+      r.onresult=e=>{
+        const alts=[];
+        for(let i=0;i<e.results[0].length;i++) alts.push(e.results[0][i].transcript);
+        const best=alts.map(t=>({t,s:this.similarity(t,target)})).sort((a,b)=>b.s-a.s)[0];
+        this.result=best; this.showScore(best,target);
+      };
+      r.onerror=e=>{ this.setStatus('识别失败（'+e.error+'），可以重试或自己评分'); };
+      r.onend=()=>{ this.rec=null; this.btnState('spRecBtn','🎤 再试一次',false); };
+      this.rec=r; r.start();
+    }catch(e){ this.setStatus('无法启动识别：'+e.message); }
+  },
+  btnState(id,text,on){
+    const b=document.getElementById(id); if(!b) return;
+    b.textContent=text; b.classList.toggle('listening',!!on);
+  },
+  showScore(best,target){
+    const s=best.s;
+    const star=s>=90?5:s>=75?4:s>=60?3:s>=40?2:1;
+    const msg=s>=90?'标准！':s>=75?'很接近了':s>=60?'再清晰一点':s>=40?'再练一遍':'没听清，试试慢一点';
+    const box=document.getElementById('spScore');
+    if(box) box.innerHTML='<div class="sp-num">'+s+'<small>分</small></div>'+
+      '<div class="sp-stars">'+'★'.repeat(star)+'☆'.repeat(5-star)+'</div>'+
+      '<div class="sp-heard">听到：'+escapeHtml(best.t||'—')+' · 目标：'+escapeHtml(target)+'</div>'+
+      '<div class="sp-msg">'+msg+'</div>';
+    this.setStatus('识别完成 · 再给自己评一下');
+  },
+  async record(){
+    if(this.recording){
+      if(this.recorder) this.recorder.stop();
+      return;
+    }
+    if(!navigator.mediaDevices||!window.MediaRecorder){ this.setStatus('当前浏览器不支持录音'); return; }
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      this.chunks=[];
+      const mr=new MediaRecorder(stream);
+      mr.ondataavailable=e=>{ if(e.data && e.data.size) this.chunks.push(e.data); };
+      mr.onstop=()=>{
+        stream.getTracks().forEach(t=>t.stop());
+        this.recording=false;
+        if(this.audioUrl) URL.revokeObjectURL(this.audioUrl);
+        const blob=new Blob(this.chunks,{type:mr.mimeType||'audio/webm'});
+        this.audioUrl=URL.createObjectURL(blob);
+        const box=document.getElementById('spReplay');
+        if(box) box.innerHTML='<div class="sp-replay-t">你的发音</div><audio controls src="'+this.audioUrl+'"></audio>'+
+          '<div class="sp-replay-btns"><button onclick="Speak.rate(\'good\')">😄 读得准</button><button onclick="Speak.rate(\'fair\')">🙂 还行</button><button onclick="Speak.rate(\'bad\')">😅 再练练</button></div>';
+        this.setStatus('录好了，点播放听听，再给自己评分');
+        this.btnState('spRecordBtn','⏺ 重新录音',false);
+      };
+      mr.start(); this.recorder=mr; this.recording=true;
+      this.setStatus('正在录音…读完点「停止录音」');
+      this.btnState('spRecordBtn','⏹ 停止录音',true);
+    }catch(e){ this.setStatus('无法录音：'+(e.message||'权限被拒绝')); }
+  },
+  rateRecord(level){
+    const p=ensureProg(this.word);
+    p.spoken=(p.spoken||0)+1;
+    const t=getToday(); t.speak=(t.speak||0)+1;
+    state.stats.pronounce[level]=(state.stats.pronounce[level]||0)+1;
+    save();
+  },
+  rate(level){
+    this.rateRecord(level);
+    this.setStatus(level==='good'?'很棒，发音清晰！':level==='fair'?'不错，再多读两遍':'没关系，再听一遍试试');
+    const b=document.getElementById('spScore');
+    if(b) b.insertAdjacentHTML('beforeend','<div class="sp-saved">已记入今天的练习 ✓</div>');
+    if(typeof App!=='undefined') App.toast(level==='good'?'🎤 发音很棒！':level==='fair'?'🎤 继续加油':'🎤 多听几遍就好');
+  }
+};
+
 /* ==================== App 控制器 ==================== */
 const App = {
   toast(msg){
@@ -1469,7 +1609,8 @@ const App = {
         '<div class="ans-mean">'+escapeHtml(w.meaning||'')+'</div>'+
         (w.definition?'<div class="ans-def">'+escapeHtml(w.definition)+'</div>':'')+
         '<div id="ansSent"></div>'+
-        '<button class="ans-more" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">查看完整词条 →</button>'+
+        '<div class="ans-links"><button class="ans-more" onclick="Speak.open(\''+escapeHtml(w.word)+'\')">🎤 跟读练习</button>'+
+        '<button class="ans-more" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">查看完整词条 →</button></div>'+
       '</div>';
     box.classList.add('show');
     fill();
@@ -1743,6 +1884,22 @@ const App = {
   },
 
   /* ---------- 单词本 ---------- */
+  getSearchHistory(){ try{ return JSON.parse(localStorage.getItem('shucizhan_search_history')||'[]')||[]; }catch(e){ return []; } },
+  onSearch(v){
+    clearTimeout(this._shT);
+    const k=String(v||'').trim();
+    if(k.length>=2){
+      this._shT=setTimeout(()=>{
+        const h=this.getSearchHistory();
+        const next=[k].concat(h.filter(x=>x!==k)).slice(0,8);
+        try{ localStorage.setItem('shucizhan_search_history',JSON.stringify(next)); }catch(e){}
+        const sh=document.getElementById('searchHistory'); if(sh) this.renderBook();
+      },700);
+    }
+    this.renderBook();
+  },
+  setSearch(k){ const el=document.getElementById('searchInput'); if(el){ el.value=k; this.renderBook(); } },
+  clearSearchHistory(){ try{ localStorage.removeItem('shucizhan_search_history'); }catch(e){} this.renderBook(); },
   renderBook(){
     const kw=(document.getElementById('searchInput').value||'').toLowerCase().trim();
     const filter=document.getElementById('bookFilter').value;
@@ -1790,6 +1947,13 @@ const App = {
     }
     pg+='<button '+(bookPage===pages-1?'disabled':'')+' onclick="App.bookGo('+(bookPage+1)+')">→</button>';
     document.getElementById('pagination').innerHTML=pg;
+    const sh=document.getElementById('searchHistory');
+    if(sh){
+      const hist=this.getSearchHistory();
+      sh.style.display=(!kw && hist.length)?'flex':'none';
+      if(hist.length) sh.innerHTML='<span>最近搜过</span>'+hist.map(k=>'<button data-k="'+escapeHtml(k)+'" onclick="App.setSearch(this.dataset.k)">'+escapeHtml(k)+'</button>').join('')+
+        '<button class="sh-clear" onclick="App.clearSearchHistory()">清除</button>';
+    }
   },
   bookGo(p){ bookPage=p; this.renderBook(); window.scrollTo({top:0,behavior:'smooth'}); },
   starWord(w){ const p=ensureProg(w); p.starred=!p.starred; save(); this.renderBook(); },
@@ -2226,6 +2390,47 @@ const App = {
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
     a.download='书词斩学习数据_'+todayStr()+'.json'; a.click();
     this.toast('学习数据已导出');
+  },
+  importData(input){
+    const f=input.files && input.files[0]; if(!f) return;
+    const reader=new FileReader();
+    reader.onload=()=>{
+      let d;
+      try{ d=JSON.parse(String(reader.result)); }catch(e){ this.toast('文件不是有效的 JSON'); input.value=''; return; }
+      if(!d || (!d.prog && !d.history)){ this.toast('这不是书词斩的学习数据'); input.value=''; return; }
+      const np=Object.keys(d.prog||{}).length, nh=Object.keys(d.history||{}).length;
+      if(!confirm('将导入 '+np+' 个单词进度、'+nh+' 天学习记录，与现有数据合并（取较新/较大值）。继续吗？')){ input.value=''; return; }
+      const pick=(a,b)=>Math.max(a||0,b||0);
+      for(const [w,pv] of Object.entries(d.prog||{})){
+        const cur=state.prog[w];
+        if(!cur){ state.prog[w]=pv; }
+        else{
+          cur.level=pick(cur.level,pv.level); cur.due=pick(cur.due,pv.due);
+          cur.seen=pick(cur.seen,pv.seen); cur.correct=pick(cur.correct,pv.correct);
+          cur.wrong=pick(cur.wrong,pv.wrong); cur.starred=!!(cur.starred||pv.starred);
+          cur.last=pick(cur.last,pv.last); cur.spoken=pick(cur.spoken,pv.spoken);
+        }
+      }
+      for(const [k,hv] of Object.entries(d.history||{})){
+        const cur=state.history[k];
+        if(!cur){ state.history[k]=hv; }
+        else{ cur.learned=pick(cur.learned,hv.learned); cur.quiz=pick(cur.quiz,hv.quiz); cur.correct=pick(cur.correct,hv.correct); cur.speak=pick(cur.speak,hv.speak); }
+      }
+      state.coins=pick(state.coins,d.coins);
+      state.badges=Object.assign({},d.badges||{},state.badges||{});
+      const cs=d.stats||{};
+      Object.keys(state.stats).forEach(k=>{
+        if(k==='pronounce'){ const cp=cs.pronounce||{}; Object.keys(state.stats.pronounce).forEach(x=>state.stats.pronounce[x]=pick(state.stats.pronounce[x],cp[x])); }
+        else state.stats[k]=pick(state.stats[k],cs[k]);
+      });
+      if(d.plan && (d.plan.examDate||'')>(state.plan.examDate||'')) state.plan=Object.assign({},state.plan,d.plan);
+      if((d.lastStudyDate||'')>(state.lastStudyDate||'')) state.lastStudyDate=d.lastStudyDate;
+      save(); this.renderHome(); this.renderProfile(); this.renderSettings();
+      this.toast('已导入 '+np+' 词进度、'+nh+' 天记录');
+      input.value='';
+    };
+    reader.onerror=()=>{ this.toast('读取文件失败'); input.value=''; };
+    reader.readAsText(f);
   },
   resetData(){
     if(!confirm('确定要清空所有学习记录吗？此操作不可恢复！'))return;

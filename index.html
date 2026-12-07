@@ -166,6 +166,7 @@
             <button class="wc-speak" onclick="App.speakCurrent()" aria-label="发音">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2-3.74v7.48A4.5 4.5 0 0 0 16.5 12zm-2-8.4v2.06a6.5 6.5 0 0 1 0 12.68v2.06a8.5 8.5 0 0 0 0-16.8z"/></svg>
             </button>
+            <button class="wc-speak-mini" onclick="Speak.open(App.currentWord())" aria-label="跟读">🎤</button>
             <button class="wc-detail" onclick="Detail.open(App.currentWord())" aria-label="词条详情">⋯</button>
           </div>
         </div>
@@ -350,6 +351,8 @@
 
       <div class="btn-group wrap profile-actions">
         <button class="btn btn-ghost btn-sm" onclick="App.exportData()">📤 导出学习数据</button>
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('importFile').click()">📥 导入学习数据</button>
+        <input type="file" id="importFile" accept="application/json,.json" style="display:none" onchange="App.importData(this)">
         <button class="btn btn-danger btn-sm" onclick="App.resetData()">🗑 清空学习记录</button>
       </div>
       <div class="version-note">书词斩 · 读写教程2 核心词汇 · 本地优先，云端可选</div>
@@ -487,7 +490,8 @@
         <p class="muted">搜索、收藏、按状态筛选</p>
       </div>
       <div class="book-toolbar card">
-        <input type="text" id="searchInput" class="search-input" placeholder="🔍 搜索单词或释义..." oninput="App.renderBook()">
+        <input type="text" id="searchInput" class="search-input" placeholder="🔍 搜索单词或释义..." oninput="App.onSearch(this.value)">
+        <div class="search-history" id="searchHistory" style="display:none"></div>
         <div class="toolbar-row">
           <select id="bookFilter" class="select" onchange="App.renderBook()">
             <option value="all">全部单词</option>
@@ -769,6 +773,14 @@
         <button class="btn btn-ghost" onclick="ShareCard.save()">保存图片</button>
         <button class="btn btn-primary" onclick="ShareCard.share()">分享</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 跟读练习 -->
+  <div class="modal-mask" id="speakModal" onclick="if(event.target===this)Speak.close()">
+    <div class="modal speak-modal">
+      <div class="modal-head"><h3>🎤 跟读练习</h3><button class="icon-btn" onclick="Speak.close()">✕</button></div>
+      <div class="modal-body" id="speakBody"></div>
     </div>
   </div>
 

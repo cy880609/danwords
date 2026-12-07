@@ -1486,3 +1486,48 @@ html.dark .wi-check.on{background:var(--blue);border-color:var(--blue);}
 html.dark .bb-top button{background:#232D40;color:var(--blue-d);}
 html.dark .bb-actions button:nth-child(3){background:#3A1B1E;color:#FCA5A5;}
 .st-dot{position:absolute;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid var(--blue);transform:translate(-50%,-50%);box-shadow:0 1px 3px rgba(20,40,90,.18);}
+
+/* ==================== 跟读练习 ==================== */
+.wc-speak-mini{border:none;background:transparent;color:var(--blue-d);font-size:16px;cursor:pointer;padding:3px 5px;line-height:1;}
+.ans-links{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;}
+.speak-modal{width:min(420px,100%);}
+.sp-word{font-size:32px;font-weight:800;text-align:center;letter-spacing:-.8px;color:var(--ink);word-break:break-word;}
+.sp-phon{text-align:center;font-size:13px;color:var(--muted);font-family:"SF Mono",Consolas,monospace;margin-top:4px;}
+.sp-mean{text-align:center;font-size:14px;color:var(--ink2);margin-top:8px;line-height:1.6;}
+.sp-play{display:block;margin:14px auto 0;border:none;background:var(--blue-l);color:var(--blue-d);font-size:13px;font-weight:800;padding:10px 20px;border-radius:13px;cursor:pointer;}
+.sp-status{text-align:center;font-size:12.5px;color:var(--muted);margin-top:16px;min-height:20px;line-height:1.6;}
+.sp-score{text-align:center;margin-top:8px;}
+.sp-num{font-size:46px;font-weight:800;color:var(--blue);line-height:1;letter-spacing:-1px;}
+.sp-num small{font-size:15px;margin-left:2px;}
+.sp-stars{font-size:20px;color:var(--amber);letter-spacing:3px;margin-top:4px;}
+.sp-heard{font-size:11.5px;color:var(--muted);margin-top:6px;}
+.sp-msg{font-size:13px;font-weight:700;color:var(--ink2);margin-top:5px;}
+.sp-saved{font-size:11.5px;color:var(--green);margin-top:6px;}
+.sp-actions{display:flex;gap:9px;justify-content:center;flex-wrap:wrap;margin-top:16px;}
+.sp-btn{border:1.5px solid var(--line);background:#F8FAFE;color:var(--ink2);font-size:13px;font-weight:800;padding:10px 16px;border-radius:13px;cursor:pointer;}
+.sp-btn.primary{background:var(--blue);color:#fff;border-color:var(--blue);}
+.sp-btn.listening{background:var(--amber);border-color:var(--amber);color:#fff;animation:spPulse .9s infinite;}
+@keyframes spPulse{0%,100%{opacity:1;}50%{opacity:.7;}}
+.sp-replay{margin-top:12px;}
+.sp-replay-t{font-size:11.5px;color:var(--muted);text-align:center;margin-bottom:5px;}
+.sp-replay audio{display:block;width:100%;height:38px;}
+.sp-replay-btns{display:flex;gap:6px;margin-top:7px;}
+.sp-replay-btns button{flex:1;border:none;background:#F4F7FB;color:var(--ink2);font-size:11.5px;font-weight:700;padding:8px 2px;border-radius:10px;cursor:pointer;}
+.sp-self{margin-top:18px;padding-top:14px;border-top:1px dashed var(--line);text-align:center;}
+.sp-self>span{font-size:11.5px;color:var(--muted);}
+.sp-self>div{display:flex;gap:7px;margin-top:8px;}
+.sp-self button{flex:1;border:1.5px solid var(--line);background:var(--card);color:var(--ink2);font-size:12px;font-weight:700;padding:9px 2px;border-radius:11px;cursor:pointer;}
+.sp-self button:active{transform:scale(.97);}
+.sp-tip{text-align:center;font-size:11px;color:var(--muted);margin-top:12px;}
+.shoting .sp-btn.listening{animation:none;opacity:1;}
+html.dark .sp-btn{background:#1E293B;color:#B9C4D6;border-color:#2C384C;}
+html.dark .sp-btn.primary{background:var(--blue);color:#fff;border-color:var(--blue);}
+html.dark .sp-replay-btns button,html.dark .sp-self button{background:#1E293B;color:#B9C4D6;border-color:#2C384C;}
+html.dark .sp-num{color:var(--blue-d);}
+
+/* ==================== 搜索历史 ==================== */
+.search-history{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:9px;}
+.search-history span{font-size:11px;color:var(--muted);flex:0 0 auto;}
+.search-history button{border:none;background:#F4F7FB;color:var(--ink2);font-size:11.5px;font-weight:600;padding:5px 9px;border-radius:9px;cursor:pointer;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.search-history button.sh-clear{background:transparent;color:var(--muted);text-decoration:underline;}
+html.dark .search-history button{background:#232D40;color:#B9C4D6;}
