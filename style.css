@@ -1618,39 +1618,46 @@ html.dark .toast-act{background:rgba(14,20,32,.15);color:#0E1420;}
 .ul-switch{display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;color:var(--ink,#1A2440);}
 .ul-switch b{font-weight:700;}
 .ul-count{font-size:12px;color:var(--ink2,#7A86A0);}
+/* 词表页：左侧单词竖列 · 中间简化释义 · 最右收藏/破/详 */
 .unit-word-grid{
-  display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));
-  gap:12px;padding:2px 0 8px;
+  display:flex;flex-direction:column;gap:8px;padding:2px 0 8px;
 }
 .uw-card{
-  background:var(--card,#fff);border-radius:16px;overflow:hidden;
-  box-shadow:0 4px 16px rgba(35,65,120,.08);
+  background:var(--card,#fff);border-radius:14px;overflow:hidden;
+  box-shadow:0 3px 12px rgba(35,65,120,.07);
   border:1px solid rgba(80,120,190,.08);
-  display:flex;flex-direction:column;
+  display:flex;align-items:center;gap:10px;padding:9px 10px;min-height:64px;
 }
-.uw-pic{
-  position:relative;height:104px;background:linear-gradient(145deg,#4C8DFF,#2F6BE0);
-  display:flex;align-items:center;justify-content:center;overflow:hidden;
+.uw-left{display:flex;align-items:center;gap:9px;flex:0 0 43%;min-width:0;}
+.uw-thumb{
+  position:relative;flex:0 0 auto;width:44px;height:44px;border-radius:11px;overflow:hidden;
+  background:linear-gradient(145deg,#4C8DFF,#2F6BE0);
+  display:flex;align-items:center;justify-content:center;
 }
-.uw-pic img{width:100%;height:100%;object-fit:cover;display:block;}
-.uw-ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;}
-.uw-ph span{font-size:46px;font-weight:800;color:rgba(255,255,255,.85);font-family:Georgia,serif;}
-.uw-badge{
-  position:absolute;left:8px;top:8px;background:rgba(12,28,60,.42);color:#fff;
-  font-size:10px;padding:3px 7px;border-radius:8px;backdrop-filter:blur(4px);
+.uw-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;}
+.uw-letter{font-size:23px;font-weight:800;color:rgba(255,255,255,.92);font-family:Georgia,serif;line-height:1;}
+.uw-thumb img + .uw-letter{display:none;}
+.uw-leftinfo{min-width:0;flex:1;}
+.uw-row{display:flex;align-items:center;gap:5px;min-width:0;}
+.uw-word{
+  font-size:14.5px;color:var(--ink,#16203A);line-height:1.2;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
 }
-.uw-body{padding:10px 11px 11px;display:flex;flex-direction:column;gap:4px;flex:1;}
-.uw-row{display:flex;align-items:center;gap:6px;}
-.uw-word{font-size:15px;color:var(--ink,#16203A);word-break:break-word;line-height:1.2;}
-.uw-speak{border:none;background:none;font-size:13px;cursor:pointer;padding:0 2px;}
-.uw-phon{font-size:10.5px;color:var(--ink2,#8090AA);font-family:"SF Mono",Consolas,monospace;}
-.uw-mean{font-size:12px;color:var(--ink,#27334D);line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:34px;}
-.uw-def{font-size:10px;color:var(--ink2,#8090AA);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
-.uw-acts{display:flex;gap:5px;margin-top:auto;padding-top:8px;}
+.uw-speak{flex:0 0 auto;border:none;background:none;font-size:12px;cursor:pointer;padding:0 1px;}
+.uw-phon{font-size:10px;color:var(--ink2,#8090AA);font-family:"SF Mono",Consolas,monospace;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.uw-mid{flex:1;min-width:0;padding:0 2px;}
+.uw-mean{font-size:12px;color:var(--ink,#27334D);line-height:1.45;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+.uw-def{font-size:10px;color:var(--ink2,#8090AA);line-height:1.4;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.uw-acts{display:flex;gap:5px;flex:0 0 auto;margin-left:auto;}
 .uw-act{
-  flex:1;min-width:0;border:none;border-radius:9px;padding:7px 2px;cursor:pointer;
-  font-size:11.5px;font-weight:700;line-height:1;transition:transform .15s;
+  min-width:38px;height:36px;border:none;border-radius:9px;cursor:pointer;
+  font-size:13px;font-weight:700;line-height:1;transition:transform .15s;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0 6px;
 }
+.uw-act small{font-size:9px;font-weight:600;opacity:.88;}
 .uw-act:active{transform:scale(.94);}
 .uw-star{background:#FFF4D6;color:#B98000;}
 .uw-star.on{background:#FFE38A;color:#8A5A00;}

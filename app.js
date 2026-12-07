@@ -1986,7 +1986,7 @@ const App = {
     const title=document.getElementById('unitListTitle');
     const sub=document.getElementById('unitListSub');
     if(title) title.textContent=key==='ALL'?'读写教程2':String(key).replace(UNIT_PREFIX+' ','');
-    if(sub) sub.textContent=list.length+' 词 · 上方图片辅助记忆，下方「详」看完整词条';
+    if(sub) sub.textContent=list.length+' 词 · 左侧单词 · 中间简化释义 · 右侧收藏/破/详';
     const cnt=document.getElementById('unitListCount'); if(cnt) cnt.textContent=list.length+' 词';
     const sw=document.getElementById('ulSimplifySwitch'); if(sw) sw.classList.toggle('on',!!state.settings.simplify);
 
@@ -1996,24 +1996,28 @@ const App = {
       const p=getProg(w);
       const mean=this.shortMeaning(w);
       const showMean=!!state.settings.simplify;
+      // 左侧一竖列单词（带小图 / 音标），中间简化中文释义，最右收藏·破·详
       return '<article class="uw-card" data-word="'+escapeHtml(w.word)+'">'+
-        '<div class="uw-pic">'+
-          (pic?'<img src="'+escapeHtml(pic)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
-              :'<div class="uw-ph"><span>'+escapeHtml((w.word||'W').charAt(0).toUpperCase())+'</span></div>')+
-          '<span class="uw-badge">'+(key==='ALL'?escapeHtml(String(w.unit||'').replace(UNIT_PREFIX+' Unit ','U')):escapeHtml(String(key).replace(UNIT_PREFIX+' Unit ','U')))+'</span>'+
-        '</div>'+
-        '<div class="uw-body">'+
-          '<div class="uw-row"><b class="uw-word">'+escapeHtml(w.word)+'</b>'+
-            '<button class="uw-speak" onclick="event.stopPropagation();speak(\''+escapeHtml(w.word)+'\')" aria-label="发音">🔊</button></div>'+
-          '<div class="uw-phon">'+escapeHtml(w.phonetic||'')+'</div>'+
-          (showMean
-            ? '<div class="uw-mean">'+escapeHtml(mean)+'</div>'+(w.definition?'<div class="uw-def">'+escapeHtml(w.definition)+'</div>':'')
-            : '<div class="uw-hidden">点上方开关看简化释义</div>')+
-          '<div class="uw-acts">'+
-            '<button class="uw-act uw-star'+(p&&p.starred?' on':'')+'" onclick="App.unitStar(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+' 收藏</button>'+
-            '<button class="uw-act uw-break" onclick="breakWord(\''+escapeHtml(w.word)+'\')">破</button>'+
-            '<button class="uw-act uw-detail" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">详</button>'+
+        '<div class="uw-left">'+
+          '<div class="uw-thumb">'+
+            (pic?'<img src="'+escapeHtml(pic)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">':'')+
+            '<span class="uw-letter">'+escapeHtml((w.word||'W').charAt(0).toUpperCase())+'</span>'+
           '</div>'+
+          '<div class="uw-leftinfo">'+
+            '<div class="uw-row"><b class="uw-word">'+escapeHtml(w.word)+'</b>'+
+              '<button class="uw-speak" onclick="event.stopPropagation();speak(\''+escapeHtml(w.word)+'\')" aria-label="发音">🔊</button></div>'+
+            '<div class="uw-phon">'+escapeHtml(w.phonetic||'')+'</div>'+
+          '</div>'+
+        '</div>'+
+        '<div class="uw-mid">'+
+          (showMean
+            ? '<div class="uw-mean">'+escapeHtml(mean)+'</div>'
+            : '<div class="uw-hidden">点上方开关看简化释义</div>')+
+        '</div>'+
+        '<div class="uw-acts">'+
+          '<button class="uw-act uw-star'+(p&&p.starred?' on':'')+'" onclick="App.unitStar(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+'<small>收藏</small></button>'+
+          '<button class="uw-act uw-break" onclick="breakWord(\''+escapeHtml(w.word)+'\')">破</button>'+
+          '<button class="uw-act uw-detail" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">详</button>'+
         '</div>'+
       '</article>';
     }).join('');
