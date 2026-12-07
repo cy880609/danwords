@@ -137,7 +137,7 @@ b,strong{font-weight:700;}
 .ring-label span{font-size:10.5px;opacity:.82;}
 
 /* ==================== 首页 · 快捷入口 ==================== */
-.quick-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;}
+.quick-row{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:16px;}
 .quick{
   background:#fff;border:none;border-radius:18px;padding:13px 8px 12px;
   display:flex;flex-direction:column;align-items:center;gap:3px;
@@ -151,6 +151,7 @@ b,strong{font-weight:700;}
 .q-review{background:var(--blue-l);}
 .q-quiz{background:var(--amber-l);}
 .q-book{background:var(--green-l);}
+.q-wrong{background:var(--red-l);}
 .quick b{font-size:13.5px;}
 .quick small{font-size:10.5px;color:var(--muted);}
 
@@ -747,3 +748,61 @@ b,strong{font-weight:700;}
 .btn-chop{background:linear-gradient(135deg,#FF6B5E,#E8402F);color:#fff;border:none;font-weight:800;}
 .btn-chop:active{transform:scale(.98);}
 .word-item{cursor:pointer;}
+
+/* ==================== 错题本 / 已斩词 ==================== */
+.wrong-hero{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  background:linear-gradient(135deg,#FF7A6B 0%,#EE4D3D 60%,#D23526 100%);
+  color:#fff;border-radius:22px;padding:18px 20px;margin-bottom:14px;
+  box-shadow:0 12px 28px rgba(226,72,56,.28);
+}
+.wrong-hero .rh-num b{font-size:34px;font-weight:800;line-height:1;}
+.wrong-hero .rh-num span{display:block;font-size:12px;opacity:.92;margin-top:4px;}
+.seg-tabs{
+  display:flex;gap:6px;background:#EEF2F8;padding:4px;border-radius:14px;margin-bottom:12px;
+}
+.seg-tabs .seg{
+  flex:1;border:none;background:none;padding:9px 8px;border-radius:11px;
+  font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+}
+.seg-tabs .seg.on{background:#fff;color:var(--ink);box-shadow:0 2px 8px rgba(20,40,80,.08);}
+.seg-tabs .seg i{
+  font-style:normal;font-size:10.5px;min-width:18px;padding:1px 6px;border-radius:8px;
+  background:#E2E8F2;color:var(--muted);
+}
+.seg-tabs .seg.on i{background:var(--blue-l);color:var(--blue-d);}
+.wrong-tip{font-size:12px;color:var(--muted);line-height:1.7;padding:12px 14px;margin-bottom:12px;}
+.wrong-empty{text-align:center;padding:34px 16px;}
+.wrong-empty .we-emoji{font-size:38px;margin-bottom:8px;}
+.wrong-empty b{display:block;font-size:15px;color:var(--ink);}
+.wrong-empty span{display:block;font-size:12px;color:var(--muted);margin-top:5px;}
+.wi-wrong{
+  font-size:10.5px;font-weight:700;color:#C93A2C;background:var(--red-l);
+  padding:3px 8px;border-radius:8px;white-space:nowrap;flex:0 0 auto;
+}
+.wi-revive{
+  border:1px solid #DDE4EF;background:#fff;color:var(--blue-d);
+  font-size:11.5px;font-weight:700;padding:5px 11px;border-radius:10px;cursor:pointer;flex:0 0 auto;
+}
+.wi-revive:active{transform:scale(.97);}
+.mi-icon.i-red{background:var(--red-l);}
+
+/* ==================== 图片题型 ==================== */
+.quiz-modes{grid-template-columns:repeat(2,1fr);}
+@media(min-width:560px){ .quiz-modes{grid-template-columns:repeat(3,1fr);} }
+.quiz-question.pic{padding:0;background:none;box-shadow:none;}
+.q-pic{
+  display:block;width:100%;max-height:210px;object-fit:cover;border-radius:18px;background:#F1F5FB;
+}
+.quiz-options.pics{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;}
+.opt-pic{
+  position:relative;padding:0;overflow:hidden;height:112px;display:block;
+}
+.opt-pic img{display:block;width:100%;height:100%;object-fit:cover;background:#F1F5FB;}
+.opt-pic .opt-key{position:absolute;left:8px;top:8px;z-index:2;box-shadow:0 2px 6px rgba(0,0,0,.18);}
+.opt-pic.correct{outline:3px solid var(--green);outline-offset:-3px;}
+.opt-pic.wrong{outline:3px solid var(--red);outline-offset:-3px;}
+.opt-pic.dim{opacity:.45;}
+.q-hint{font-size:12px;font-weight:500;color:var(--muted);margin-top:8px;text-align:center;}
+.shoting .page,.shoting .wrong-hero,.shoting .word-item,.shoting .card,.shoting .quiz-body{animation:none!important;opacity:1!important;}

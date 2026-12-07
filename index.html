@@ -85,11 +85,15 @@
         </button>
         <button class="quick" onclick="App.go('quiz')">
           <span class="q-icon q-quiz">✏️</span>
-          <b>小测试</b><small>4 种题型</small>
+          <b>小测试</b><small>6 种题型</small>
         </button>
         <button class="quick" onclick="App.go('book')">
           <span class="q-icon q-book">📒</span>
           <b>单词本</b><small id="qBook">0 词</small>
+        </button>
+        <button class="quick" onclick="App.go('wrong')">
+          <span class="q-icon q-wrong">📕</span>
+          <b>错题本</b><small id="qWrong">0 词</small>
         </button>
       </div>
 
@@ -275,6 +279,11 @@
           <span class="mi-text"><b>单词本</b><small>搜索、收藏、按状态筛选</small></span>
           <span class="chev">›</span>
         </button>
+        <button class="menu-item" onclick="App.go('wrong')">
+          <span class="mi-icon i-red">📕</span>
+          <span class="mi-text"><b>错题本</b><small id="miWrong">答错的词集中再练</small></span>
+          <span class="chev">›</span>
+        </button>
         <button class="menu-item" onclick="App.go('mine')">
           <span class="mi-icon i-amber">📋</span>
           <span class="mi-text"><b>我的词库</b><small>批量粘贴导入自己的单词</small></span>
@@ -303,13 +312,15 @@
     <section class="page" id="page-quiz">
       <div class="page-head">
         <h2>小测试</h2>
-        <p class="muted">四种题型，检验记忆成果</p>
+        <p class="muted">六种题型，检验记忆成果</p>
       </div>
       <div class="quiz-modes" id="quizModes">
         <button class="mode-card" data-mode="en2cn" onclick="App.startQuiz('en2cn')"><div class="mode-icon">🔤</div><b>看词选义</b><span>英文 → 中文</span></button>
         <button class="mode-card" data-mode="cn2en" onclick="App.startQuiz('cn2en')"><div class="mode-icon">🈶</div><b>看义选词</b><span>中文 → 英文</span></button>
         <button class="mode-card" data-mode="listen" onclick="App.startQuiz('listen')"><div class="mode-icon">🎧</div><b>听音辨义</b><span>听发音选中文</span></button>
         <button class="mode-card" data-mode="spell" onclick="App.startQuiz('spell')"><div class="mode-icon">⌨️</div><b>拼写测试</b><span>看释义写单词</span></button>
+        <button class="mode-card" data-mode="pic2word" onclick="App.startQuiz('pic2word')"><div class="mode-icon">🖼️</div><b>看图选词</b><span>图片 → 英文</span></button>
+        <button class="mode-card" data-mode="word2pic" onclick="App.startQuiz('word2pic')"><div class="mode-icon">🎯</div><b>看词选图</b><span>英文 → 图片</span></button>
       </div>
       <div class="card quiz-info" id="quizInfo"></div>
       <div class="quiz-body card" id="quizBody" style="display:none">
@@ -325,6 +336,30 @@
         <div class="quiz-footer" id="quizFooter"></div>
       </div>
       <div class="quiz-result card" id="quizResult" style="display:none"></div>
+    </section>
+
+    <!-- ========== 错题本 / 已斩词 ========== -->
+    <section class="page" id="page-wrong">
+      <div class="page-head">
+        <h2 id="wrongTitle">错题本</h2>
+        <p class="muted" id="wrongSub">答错过的词都在这里，可以专门再练一遍</p>
+      </div>
+
+      <div class="wrong-hero">
+        <div class="rh-num"><b id="wrongCount">0</b><span>个词待攻克</span></div>
+        <button class="btn-start small" onclick="App.startWrongDrill()">
+          <span>错题特训</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="seg-tabs" id="wrongTabs">
+        <button class="seg on" data-tab="wrong" onclick="App.switchWrongTab('wrong')">错题 <i id="tabWrongN">0</i></button>
+        <button class="seg" data-tab="chopped" onclick="App.switchWrongTab('chopped')">已斩 <i id="tabChopN">0</i></button>
+      </div>
+
+      <div class="card wrong-tip" id="wrongTip"></div>
+      <div class="word-list" id="wrongList"></div>
     </section>
 
     <!-- ========== 单词本 ========== -->

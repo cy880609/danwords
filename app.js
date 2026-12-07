@@ -12,6 +12,10 @@ const DAY = 86400000;
 // 艾宾浩斯间隔（天）：不认识→10分钟, 有印象→1天, 认识→按等级递增
 const INTERVALS = [1, 2, 4, 7, 15, 30, 60, 120];
 const LEVEL_NAMES = ['新词','1天','2天','4天','7天','15天','30天','已掌握'];
+const QUIZ_NAMES = {
+  en2cn:'看词选义', cn2en:'看义选词', listen:'听音辨义',
+  spell:'拼写测试', pic2word:'看图选词', word2pic:'看词选图'
+};
 
 const defaultState = () => ({
   settings: { dailyGoal: 20, rate: 0.9, sound: true, ttsMode: 'auto', units: UNIT_NAMES.slice() },
@@ -335,7 +339,7 @@ const App = {
     document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
     el.classList.add('active');
     const tabMap={home:'home',study:'home',quiz:'home',review:'review',shelf:'shelf',book:'shelf',mine:'shelf',
-      profile:'profile',settings:'profile',sync:'profile',content:'profile'};
+      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home'};
     const cur=tabMap[page]||'';
     document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('active', b.dataset.page===cur));
     if(page==='home') this.renderHome();
@@ -343,6 +347,7 @@ const App = {
     if(page==='shelf') this.renderShelf();
     if(page==='profile') this.renderProfile();
     if(page==='book') this.renderBook();
+    if(page==='wrong') this.renderWrong();
     if(page==='settings') this.renderSettings();
     if(page==='quiz') this.renderQuizInfo();
     if(page==='sync') Sync.render();
@@ -516,10 +521,12 @@ const App = {
     const t=getToday(); t.learned=(t.learned||0)+1;
     if(ok){
       p.correct++; p.level=Math.min(7,(p.level||0)+1);
+      p.streak=(p.streak||0)+1;
+      if(p.streak>=2) p.wrong=0;
       p.due=Date.now()+INTERVALS[Math.min(p.level,INTERVALS.length-1)]*DAY;
       session.correct++;
     }else{
-      p.wrong++; p.level=0; p.due=Date.now()+10*60000;
+      p.wrong=(p.wrong||0)+1; p.streak=0; p.level=0; p.due=Date.now()+10*60000;
       session.wrong++;
     }
     const gain=ok?5:1;
@@ -832,33 +839,141 @@ const App = {
     return streak;
   },
 
+  /* ---------- 错题本 / 已斩词 ---------- */
+  wrongTab: 'wrong',
+  // 错题：答错过且还没掌握的词
+  wrongWords(){
+    return activeWords().filter(w=>{
+      const p=getProg(w); return p && (p.wrong||0)>0 && !isMastered(w);
+    }).sort((a,b)=>(getProg(b).wrong||0)-(getProg(a).wrong||0));
+  },
+  choppedWords(){
+    return activeWords().filter(w=>isMastered(w))
+      .sort((a,b)=>(getProg(b).last||0)-(getProg(a).last||0));
+  },
+  switchWrongTab(tab){
+    this.wrongTab=tab;
+    document.querySelectorAll('#wrongTabs .seg').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
+    this.renderWrong();
+  },
+  renderWrong(){
+    const wrong=this.wrongWords(), chopped=this.choppedWords();
+    const n=document.getElementById('wrongCount'); if(n) n.textContent=wrong.length;
+    const tw=document.getElementById('tabWrongN'); if(tw) tw.textContent=wrong.length;
+    const tc=document.getElementById('tabChopN'); if(tc) tc.textContent=chopped.length;
+    const qw=document.getElementById('qWrong'); if(qw) qw.textContent=wrong.length+' 词';
+    const mw=document.getElementById('miWrong'); if(mw) mw.textContent=wrong.length?('还有 '+wrong.length+' 个词没攻克'):'答错的词集中再练';
+
+    const list=this.wrongTab==='wrong'?wrong:chopped;
+    const tt=document.getElementById('wrongTitle');
+    const ts=document.getElementById('wrongSub');
+    if(tt) tt.textContent = this.wrongTab==='wrong' ? '错题本' : '已斩的词';
+    if(ts) ts.textContent = this.wrongTab==='wrong' ? '答错过的词都在这里，可以专门再练一遍' : '这些词已掌握，不会再出现在学习队列里';
+    const tip=document.getElementById('wrongTip');
+    if(tip){
+      tip.innerHTML = this.wrongTab==='wrong'
+        ? '这些词你答错过。连续答对会把它们移出错题本；点「错题特训」可以只练它们。'
+        : '已斩的词不会再出现在学习队列里。如果想重新学，点右侧的「复活」。';
+    }
+    const box=document.getElementById('wrongList'); if(!box) return;
+    if(!list.length){
+      box.innerHTML='<div class="card wrong-empty">'+
+        (this.wrongTab==='wrong'
+          ? '<div class="we-emoji">🎉</div><b>错题本是空的</b><span>答错的词会自动收进这里</span>'
+          : '<div class="we-emoji">⚔️</div><b>还没有斩掉任何词</b><span>去学习页斩几个试试</span>')+
+        '</div>';
+      return;
+    }
+    box.innerHTML=list.slice(0,200).map(w=>{
+      const p=getProg(w);
+      const right=this.wrongTab==='wrong'
+        ? '<span class="wi-wrong">错 '+(p.wrong||0)+' 次</span>'
+        : '<button class="wi-revive" onclick="event.stopPropagation();App.reviveWord(\''+escapeHtml(w.word)+'\')">复活</button>';
+      return '<div class="word-item" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">'+
+        '<span class="wi-star '+(p&&p.starred?'on':'')+'" onclick="event.stopPropagation();App.starWord(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+'</span>'+
+        '<div class="wi-main"><div class="wi-word">'+escapeHtml(w.word)+'<span class="wi-phonetic">'+escapeHtml(w.phonetic||'')+'</span></div><div class="wi-meaning">'+escapeHtml(w.meaning||'')+'</div></div>'+
+        right+
+        '<span class="wi-speak" onclick="event.stopPropagation();speak(\''+escapeHtml(w.word)+'\')">🔊</span>'+
+      '</div>';
+    }).join('');
+  },
+  // 复活：把已斩的词放回学习队列
+  reviveWord(word){
+    const p=ensureProg(word);
+    p.level=3; p.due=Date.now(); p.wrong=(p.wrong||0)+1;
+    save(); this.toast('已放回复习队列');
+    this.renderWrong();
+  },
+  // 错题特训：只练错题
+  startWrongDrill(){
+    const wrong=this.wrongWords();
+    if(wrong.length<4){ this.toast('错题不足 4 个，先去学习吧'); return; }
+    this.startQuiz('en2cn', sample(wrong, Math.min(10,wrong.length)));
+  },
+
   /* ---------- 小测试 ---------- */
-  startQuiz(mode){
+  startQuiz(mode, customList){
     const pool=activeWords().filter(w=>getProg(w)&&getProg(w).seen>0);
-    const source = pool.length>=8 ? pool : activeWords();
+    const source = customList && customList.length ? customList : (pool.length>=8 ? pool : activeWords());
     if(source.length<4){ this.toast('词库不足，至少需要 4 个单词'); return; }
-    const list=sample(source,Math.min(10,source.length));
-    quiz={active:true,mode:mode,list:list,idx:0,correct:0,answered:false};
+    if(mode==='pic2word'||mode==='word2pic'){
+      this.buildPicQuiz(mode, source);
+      return;
+    }
+    this.launchQuiz(mode, sample(source,Math.min(10,source.length)));
+  },
+  launchQuiz(mode, list, picPool){
+    quiz={active:true,mode:mode,list:list,idx:0,correct:0,answered:false,picPool:picPool||[]};
     document.getElementById('quizModes').style.display='none';
     const qi=document.getElementById('quizInfo'); if(qi) qi.style.display='none';
     document.getElementById('quizBody').style.display='block';
     document.getElementById('quizResult').style.display='none';
     this.showQuestion();
   },
+  // 图片题：从大池子里并发预取，凑够 10 个有图的词再开始
+  buildPicQuiz(mode, source){
+    const need=10;
+    const cached=()=>source.filter(w=>{const d=Dict.get(w.word); return d&&d.pic;});
+    if(cached().length>=need){ this.launchQuiz(mode, sample(cached(),need), cached()); return; }
+    this.toast('正在加载图片…');
+    const cands=shuffle(source.slice()).slice(0,40);
+    let left=cands.length, fired=false;
+    const settle=()=>{
+      if(fired) return;
+      const ok=cached();
+      if(ok.length>=need){ fired=true; this.launchQuiz(mode, sample(ok,need), ok); return; }
+      if(left>0) return;
+      fired=true;
+      if(ok.length>=4){ this.launchQuiz(mode, sample(ok,ok.length), ok); }
+      else { this.toast('可用图片不足，已切换为「看词选义」'); this.launchQuiz('en2cn', sample(source,Math.min(10,source.length))); }
+    };
+    if(!left){ settle(); return; }
+    cands.forEach(w=>{
+      Dict.fetch(w.word, ()=>{ left--; settle(); });
+    });
+    settle();
+  },
+  // 批量预取图片，全部结束回调
+  preloadPics(list, cb){
+    let left=list.length;
+    if(!left){ cb(false); return; }
+    list.forEach(w=>{
+      Dict.fetch(w.word, ()=>{ left--; if(left===0) cb(true); });
+    });
+  },
   renderQuizInfo(){
     const box=document.getElementById('quizInfo'); if(!box) return;
     const lq=state.lastQuiz;
-    const names={en2cn:'看词选义',cn2en:'看义选词',listen:'听音辨义',spell:'拼写测试'};
     if(lq&&lq.at){
       const d=new Date(lq.at);
       box.innerHTML='<div class="qi-row"><span class="qi-label">上次成绩</span>'+
         '<b class="qi-score">'+lq.pct+'%</b>'+
-        '<span class="qi-meta">'+escapeHtml(names[lq.mode]||'')+' · '+lq.total+' 题 · '+(d.getMonth()+1)+'/'+d.getDate()+'</span></div>'+
-        '<div class="qi-hint">答错的词会自动缩短复习间隔，明天就会再见到它。</div>';
+        '<span class="qi-meta">'+escapeHtml(QUIZ_NAMES[lq.mode]||'')+' · '+lq.total+' 题 · '+(d.getMonth()+1)+'/'+d.getDate()+'</span></div>'+
+        '<div class="qi-hint">答错的词会自动进错题本，间隔也会缩短。</div>';
     }else{
       box.innerHTML='<div class="qi-row"><span class="qi-label">怎么用</span>'+
         '<span class="qi-meta">每组 10 题，约 2 分钟</span></div>'+
-        '<div class="qi-hint">先做「看词选义」热身，再用「听音辨义」和「拼写测试」检验是否真的记住。</div>';
+        '<div class="qi-hint">建议顺序：看词选义 → 看义选词 → 看图选词 → 看词选图 → 听音辨义 → 拼写测试，由易到难。</div>';
     }
   },
   quitQuiz(){
@@ -871,8 +986,7 @@ const App = {
   showQuestion(){
     const w=quiz.list[quiz.idx]; quiz.answered=false; quiz.current=w;
     const mode=quiz.mode;
-    const names={en2cn:'看词选义',cn2en:'看义选词',listen:'听音辨义',spell:'拼写测试'};
-    document.getElementById('quizBadge').textContent=names[mode];
+    document.getElementById('quizBadge').textContent=QUIZ_NAMES[mode]||mode;
     document.getElementById('quizIdx').textContent=quiz.idx+1;
     document.getElementById('quizTotal').textContent=quiz.list.length;
     document.getElementById('quizBar').style.width=(quiz.idx/quiz.list.length*100)+'%';
@@ -881,6 +995,7 @@ const App = {
     const q=document.getElementById('quizQuestion');
     const opts=document.getElementById('quizOptions');
     const footer=document.getElementById('quizFooter');
+    opts.className='quiz-options';
 
     if(mode==='spell'){
       q.className='quiz-question cn';
@@ -898,15 +1013,46 @@ const App = {
       setTimeout(()=>speak(w.word),150);
     }else if(mode==='en2cn'){
       q.className='quiz-question'; q.textContent=w.word;
+    }else if(mode==='pic2word'){
+      const d=Dict.get(w.word);
+      q.className='quiz-question pic';
+      q.innerHTML='<img class="q-pic" src="'+escapeHtml(d?d.pic:'')+'" alt="">'+
+        '<div class="q-hint">看图，选出对应的单词</div>';
+      speak(w.word);
     }else{
       q.className='quiz-question cn'; q.innerHTML=escapeHtml(String(w.meaning).split('；')[0])+'<span class="q-pos">'+escapeHtml(w.pos||'')+'</span>';
     }
+
+    // 看词选图：四个选项都是图片
+    if(mode==='word2pic'){
+      q.className='quiz-question'; q.innerHTML=escapeHtml(w.word)+'<div class="q-hint">选出这个词对应的图片</div>';
+      speak(w.word);
+      const cand=quiz.list.concat(quiz.picPool||[]);
+      const seen={}; const withPic=[];
+      for(const x of cand){
+        if(seen[x.word]||x.word===w.word) continue;
+        const d=Dict.get(x.word); if(!d||!d.pic) continue;
+        seen[x.word]=1; withPic.push(x);
+      }
+      const distractors=sample(withPic,3);
+      const answers=sample([w].concat(distractors));
+      opts.className='quiz-options pics';
+      opts.innerHTML=answers.map((a,i)=>{
+        const d=Dict.get(a.word);
+        return '<button class="opt opt-pic" data-val="'+escapeHtml(a.word)+'" onclick="App.checkOpt(this)">'+
+          '<img src="'+escapeHtml(d?d.pic:'')+'" alt=""><span class="opt-key">'+'ABCD'[i]+'</span></button>';
+      }).join('');
+      footer.innerHTML='';
+      return;
+    }
+
     const head = x => String(x.meaning||'').split('；')[0].trim();
-    const correctAns = (mode==='en2cn'||mode==='listen') ? head(w) : w.word;
+    const textMode = (mode==='en2cn'||mode==='listen');
+    const correctAns = textMode ? head(w) : w.word;
     const pool = activeWords().filter(x=>x.word!==w.word);
     const distractors=[];
     for(const x of shuffle(pool)){
-      const cand = (mode==='en2cn'||mode==='listen') ? head(x) : x.word;
+      const cand = textMode ? head(x) : x.word;
       if(cand && cand!==correctAns && distractors.indexOf(cand)<0) distractors.push(cand);
       if(distractors.length>=3) break;
     }
@@ -915,10 +1061,14 @@ const App = {
     footer.innerHTML='';
   },
   replayQuizWord(){ if(quiz.current) speak(quiz.current.word); },
+  quizCorrect(){
+    const w=quiz.current, mode=quiz.mode;
+    return (mode==='en2cn'||mode==='listen') ? String(w.meaning||'').split('；')[0].trim() : w.word;
+  },
   checkOpt(btn){
     if(quiz.answered) return; quiz.answered=true;
     const w=quiz.current;
-    const correctAns = (quiz.mode==='en2cn'||quiz.mode==='listen') ? String(w.meaning||'').split('；')[0].trim() : w.word;
+    const correctAns=this.quizCorrect();
     const chosen=btn.dataset.val;
     const ok=chosen===correctAns;
     document.querySelectorAll('#quizOptions .opt').forEach(o=>{
@@ -941,8 +1091,16 @@ const App = {
   },
   feedback(ok,w){
     const p=ensureProg(w.word); p.seen++; p.last=Date.now();
-    if(ok){ quiz.correct++; p.correct++; if(p.level<7)p.level++; }
-    else { p.wrong++; p.level=Math.max(0,p.level-1); p.due=Date.now()+DAY; }
+    if(ok){
+      quiz.correct++; p.correct++;
+      if(p.level<7) p.level++;
+      p.streak=(p.streak||0)+1;
+      // 连续答对 2 次就从错题本移出
+      if(p.streak>=2) p.wrong=0;
+    }else{
+      p.wrong=(p.wrong||0)+1; p.streak=0;
+      p.level=Math.max(0,p.level-1);
+    }
     p.due=ok?Date.now()+INTERVALS[Math.min(p.level,INTERVALS.length-1)]*DAY:Date.now()+60000;
     const t=getToday(); t.quiz++; if(ok)t.correct++;
     const gain=ok?3:0;
@@ -950,7 +1108,7 @@ const App = {
     save(); this.updateChrome();
     const fb=document.getElementById('quizFeedback');
     fb.className='quiz-feedback '+(ok?'good':'bad');
-    fb.innerHTML=(ok?'✓ 回答正确！':'✗ 回答错误')+'<span class="fb-detail">'+escapeHtml(w.word)+' '+escapeHtml(w.phonetic||'')+' — '+escapeHtml(w.meaning||'')+'</span>';
+    fb.innerHTML=(ok?'✓ 回答正确！':'✗ 回答错误，已加入错题本')+'<span class="fb-detail">'+escapeHtml(w.word)+' '+escapeHtml(w.phonetic||'')+' — '+escapeHtml(w.meaning||'')+'</span>';
     document.getElementById('quizFooter').innerHTML='<button class="btn btn-primary" onclick="App.nextQuestion()">'+(quiz.idx===quiz.list.length-1?'查看结果 →':'下一题 →')+'</button>';
     speak(w.word);
   },
