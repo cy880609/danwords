@@ -116,6 +116,12 @@
         </button>
       </div>
 
+      <button class="rush-entry radio-entry" onclick="App.go('radio')">
+        <span class="re-icon">🎧</span>
+        <span class="re-text"><b>单词电台</b><small>连续播放 · 闭着眼也能过一遍</small></span>
+        <span class="re-go">收听 ›</span>
+      </button>
+
       <button class="rush-entry" onclick="App.go('rush')">
         <span class="re-icon">⚡</span>
         <span class="re-text"><b>限时挑战</b><small>60 秒连击冲分 · 最佳 <i id="rushBestHome">0</i></small></span>
@@ -352,6 +358,7 @@
       <div class="btn-group wrap profile-actions">
         <button class="btn btn-ghost btn-sm" onclick="App.exportData()">📤 导出学习数据</button>
         <button class="btn btn-ghost btn-sm" onclick="document.getElementById('importFile').click()">📥 导入学习数据</button>
+        <button class="btn btn-ghost btn-sm" onclick="App.exportCsv(WORDS,'全部单词')">📄 导出单词表 CSV</button>
         <input type="file" id="importFile" accept="application/json,.json" style="display:none" onchange="App.importData(this)">
         <button class="btn btn-danger btn-sm" onclick="App.resetData()">🗑 清空学习记录</button>
       </div>
@@ -389,6 +396,39 @@
       </div>
 
       <div class="card rush-result" id="rushResult" style="display:none"></div>
+    </section>
+
+    <!-- ========== 单词电台 ========== -->
+    <section class="page" id="page-radio">
+      <div class="page-head">
+        <h2>单词电台</h2>
+        <p class="muted">像听播客一样过一遍今天的词</p>
+      </div>
+      <div class="card radio-card">
+        <div class="rc-picks">
+          <button data-radio-set="today" onclick="Radio.setMode('today')">今日新词</button>
+          <button data-radio-set="due" onclick="Radio.setMode('due')">待复习</button>
+          <button data-radio-set="all" onclick="Radio.setMode('all')">全部单词</button>
+        </div>
+        <div class="rc-stage" id="radioStage"></div>
+        <div class="rc-bar"><div id="radioBar"></div></div>
+        <div class="rc-meta" id="radioMeta"></div>
+        <div class="rc-controls">
+          <button onclick="Radio.prev()" aria-label="上一个">⏮</button>
+          <button class="rc-play" id="radioPlay" onclick="Radio.toggle()" aria-label="播放/暂停">▶</button>
+          <button onclick="Radio.next()" aria-label="下一个">⏭</button>
+        </div>
+        <div class="rc-extra">
+          <span>速度</span>
+          <button data-radio-speed="0.8" onclick="Radio.setSpeed(0.8)">0.8×</button>
+          <button data-radio-speed="1" onclick="Radio.setSpeed(1)">1×</button>
+          <button data-radio-speed="1.3" onclick="Radio.setSpeed(1.3)">1.3×</button>
+          <label><input type="checkbox" id="radioLoop" checked> 循环</label>
+        </div>
+      </div>
+      <div class="card radio-tip">
+        <b>怎么用</b>：戴上耳机，点播放，电台会依次读出每个单词；当前词和释义会同步显示。可随时暂停、跳过或调速。
+      </div>
     </section>
 
     <!-- ========== 学习统计 ========== -->
@@ -514,6 +554,7 @@
           <button onclick="App.batchStar(false)">☆ 取消</button>
           <button onclick="App.batchChop()">⚔ 斩掉</button>
           <button onclick="App.batchQuiz()">✏️ 测试</button>
+          <button onclick="App.batchExport()">📤 导出</button>
         </div>
         <button class="bb-done" onclick="App.toggleBatch()">完成</button>
       </div>
@@ -792,7 +833,32 @@
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('./sw.js').catch(function () {});
+    navigator.serviceWorker.register('./sw.js').then(function (reg) {
+      // 检测到新版本时提示用户一键更新，无需手动清缓存
+      reg.addEventListener('updatefound', function () {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', function () {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+            let bar = document.getElementById('updateBar');
+            if (!bar) {
+              bar = document.createElement('div');
+              bar.id = 'updateBar';
+              bar.className = 'update-bar';
+              bar.innerHTML = '<span>新版本已就绪</span><button onclick="location.reload()">立即更新</button><i onclick="this.parentNode.remove()">✕</i>';
+              document.body.appendChild(bar);
+            }
+          }
+        });
+      });
+      // 新 SW 接管后自动刷新一次，保证页面与缓存一致
+      let refreshed = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (refreshed) return;
+        refreshed = true;
+        location.reload();
+      });
+    }).catch(function () {});
   });
 }
 </script>

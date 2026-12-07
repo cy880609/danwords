@@ -1328,6 +1328,79 @@ const Speak = {
   }
 };
 
+/* ==================== 单词电台：连续朗读当前词表 ==================== */
+const Radio = {
+  mode:'today', list:[], idx:0, playing:false, timer:null, speed:1,
+  build(){
+    if(this.mode==='today') this.list=newWords().slice(0,Math.max(10,state.settings.dailyGoal));
+    else if(this.mode==='due') this.list=dueWords();
+    else this.list=activeWords().slice();
+    if(!this.list.length) this.list=sample(activeWords(),20);
+    this.idx=0;
+  },
+  setMode(m){ this.mode=m; this.pause(); this.build(); this.render(); },
+  setSpeed(s){
+    this.speed=s;
+    document.querySelectorAll('[data-radio-speed]').forEach(b=>b.classList.toggle('active',Number(b.dataset.radioSpeed)===s));
+    if(this.playing) this.say();
+  },
+  toggle(){ this.playing?this.pause():this.play(); },
+  play(){
+    if(!this.list.length) this.build();
+    this.playing=true; this.say();
+  },
+  pause(){
+    this.playing=false; clearTimeout(this.timer); this.timer=null;
+    const b=document.getElementById('radioPlay'); if(b){ b.textContent='▶'; b.classList.remove('on'); }
+    const st=document.getElementById('radioStage'); if(st) st.classList.remove('live');
+  },
+  say(){
+    if(!this.list.length) return;
+    const w=this.list[this.idx];
+    this.render();
+    clearTimeout(this.timer);
+    speak(wkey(w));
+    const ms=Math.max(1300,(String(wkey(w)).length*140+1000)/this.speed);
+    this.timer=setTimeout(()=>{ if(this.playing) this.autoNext(); },ms);
+  },
+  autoNext(){
+    this.idx++;
+    if(this.idx>=this.list.length){
+      const lp=document.getElementById('radioLoop');
+      if(!lp || !lp.checked){ this.idx=this.list.length-1; this.pause(); this.render(); return; }
+      this.idx=0;
+    }
+    this.say();
+  },
+  next(){ if(!this.list.length)return; this.idx=(this.idx+1)%this.list.length; this.playing?this.say():this.render(); },
+  prev(){ if(!this.list.length)return; this.idx=(this.idx-1+this.list.length)%this.list.length; this.playing?this.say():this.render(); },
+  render(){
+    document.querySelectorAll('[data-radio-set]').forEach(b=>b.classList.toggle('active',b.dataset.radioSet===this.mode));
+    document.querySelectorAll('[data-radio-speed]').forEach(b=>b.classList.toggle('active',Number(b.dataset.radioSpeed)===this.speed));
+    const st=document.getElementById('radioStage'); if(!st) return;
+    if(!this.list.length){
+      st.innerHTML='<div class="rc-empty">这个词表暂时是空的<br><small>去学几个词再来收听吧</small></div>';
+    }else{
+      const w=this.list[this.idx];
+      const word=wkey(w);
+      const d=typeof Dict!=='undefined'?Dict.get(word):null;
+      st.classList.toggle('live',this.playing);
+      st.innerHTML='<div class="rc-idx">'+String(this.idx+1).padStart(2,'0')+' / '+String(this.list.length).padStart(2,'0')+'</div>'+
+        '<div class="rc-word">'+escapeHtml(word)+'</div>'+
+        '<div class="rc-phon">'+escapeHtml(w.phonetic||(d&&d.usphone?d.usphone:''))+'</div>'+
+        '<div class="rc-mean">'+escapeHtml(w.meaning||'')+'</div>'+
+        '<button class="rc-replay" onclick="Radio.say()">🔊 再读一遍</button>';
+    }
+    const bar=document.getElementById('radioBar');
+    if(bar) bar.style.width=(this.list.length?((this.idx+1)/this.list.length*100):0)+'%';
+    const meta=document.getElementById('radioMeta');
+    if(meta) meta.textContent=this.list.length?(this.playing?'正在播放 · ':'已暂停 · ')+this.modeName()+' '+this.list.length+' 词':'';
+    const b=document.getElementById('radioPlay');
+    if(b){ b.textContent=this.playing?'❚❚':'▶'; b.classList.toggle('on',this.playing); }
+  },
+  modeName(){ return {today:'今日新词',due:'待复习',all:'全部单词'}[this.mode]||this.mode; }
+};
+
 /* ==================== App 控制器 ==================== */
 const App = {
   toast(msg){
@@ -1346,10 +1419,11 @@ const App = {
     if(!el) return;
     // 离开挑战页时停掉计时器
     if(Rush.active && page!=='rush'){ Rush.active=false; clearInterval(Rush.timer); }
+    if(Radio.playing && page!=='radio') Radio.pause();
     document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
     el.classList.add('active');
     const tabMap={home:'home',study:'home',quiz:'home',review:'review',shelf:'shelf',book:'shelf',mine:'shelf',
-      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home',stats:'profile'};
+      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home',stats:'profile',radio:'home'};
     const cur=tabMap[page]||'';
     document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('active', b.dataset.page===cur));
     if(page==='home') this.renderHome();
@@ -1360,6 +1434,7 @@ const App = {
     if(page==='wrong') this.renderWrong();
     if(page==='badge') Badge.render();
     if(page==='stats') Stats.render();
+    if(page==='radio'){ if(!Radio.list.length) Radio.build(); Radio.render(); }
     if(page==='rush') Rush.render();
     if(page==='settings') this.renderSettings();
     if(page==='quiz') this.renderQuizInfo();
@@ -1996,6 +2071,24 @@ const App = {
     const list=WORDS.filter(w=>bookSelected.has(w.word));
     if(list.length<4){ this.toast('至少选 4 个单词'); return; }
     this.startQuiz('en2cn',list);
+  },
+  exportCsv(list,label){
+    if(!list || !list.length){ this.toast('没有可导出的单词'); return; }
+    const cell=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+    const rows=[['Word','Meaning','Phonetic','Unit','Status','Starred'].map(cell).join(',')];
+    list.forEach(w=>{
+      const p=getProg(w);
+      const status=!p?'未学习':(p.level>=7?'已掌握':'学习中');
+      rows.push([w.word,w.meaning,w.phonetic,w.unit,status,p&&p.starred?'★':''].map(cell).join(','));
+    });
+    const blob=new Blob(['\ufeff'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+    a.download='书词斩单词表_'+(label||todayStr())+'.csv'; a.click();
+    this.toast('已导出 '+list.length+' 词，可直接导入 Anki');
+  },
+  batchExport(){
+    const list=WORDS.filter(w=>bookSelected.has(w.word));
+    this.exportCsv(list,'已选'+list.length+'词');
   },
 
   /* ---------- 统计 ---------- */
