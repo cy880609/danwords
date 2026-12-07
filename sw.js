@@ -1,7 +1,7 @@
-/* 书词斩 Service Worker：缓存静态资源，支持离线使用 */
-const CACHE = 'shucizhan-standalone-v17';
+/* 书词破 Service Worker：缓存静态资源，支持离线使用 */
+const CACHE = 'shucizhan-standalone-v18';
 const ASSETS = [
-  './', './index.html', './style.css', './app.js', './data.js',
+  './', './index.html', './style.css', './app.js', './data.js', './dict-data.js',
   './manifest.json', './icon-192.png', './icon-512.png', './icon-180.png'
 ];
 

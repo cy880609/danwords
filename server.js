@@ -1,4 +1,4 @@
-/* 书词斩 · 单端口服务：静态站点 + 跨设备同步 + 云端词库 */
+/* 书词破 · 单端口服务：静态站点 + 跨设备同步 + 云端词库 */
 const http = require('node:http');
 const https = require('node:https');
 const fs = require('node:fs');
@@ -413,5 +413,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log('书词斩服务已启动，端口 ' + PORT);
+  console.log('书词破服务已启动，端口 ' + PORT);
 });

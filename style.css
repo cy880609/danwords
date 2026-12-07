@@ -1,4 +1,4 @@
-/* ==================== 书词斩 · 百词斩风格视觉 ==================== */
+/* ==================== 书词破 · 百词斩风格视觉 ==================== */
 :root{
   --blue:#3D7EFF;
   --blue-d:#2C63E0;
@@ -306,7 +306,7 @@ b,strong{font-weight:700;}
 .study-foot{padding:14px 2px 2px;}
 .study-foot .btn{width:100%;height:50px;border-radius:25px;font-size:16px;}
 
-/* 斩字印章 */
+/* 破字印章 */
 .chop{
   position:absolute;right:18px;top:40%;z-index:5;pointer-events:none;
   width:96px;height:96px;border-radius:50%;border:4px solid #FF3B30;
@@ -387,6 +387,7 @@ b,strong{font-weight:700;}
   position:relative;overflow:hidden;border-radius:22px;padding:22px 20px;color:#fff;margin-bottom:18px;
   background:linear-gradient(135deg,#2B3A67 0%,#1F2C50 55%,#16203C 100%);
   box-shadow:0 14px 32px rgba(22,32,60,.28);
+  cursor:pointer;
 }
 .shelf-cover:before{
   content:"";position:absolute;left:0;top:0;bottom:0;width:10px;
@@ -813,7 +814,7 @@ b,strong{font-weight:700;}
 .btn-chop:active{transform:scale(.98);}
 .word-item{cursor:pointer;}
 
-/* ==================== 错题本 / 已斩词 ==================== */
+/* ==================== 错题本 / 已攻词 ==================== */
 .wrong-hero{
   display:flex;align-items:center;justify-content:space-between;gap:14px;
   background:linear-gradient(135deg,#FF7A6B 0%,#EE4D3D 60%,#D23526 100%);
@@ -1584,3 +1585,81 @@ html.dark .radio-entry{background:linear-gradient(135deg,#0B7C7B,#2B4FA8);}
 .update-bar span{flex:1;}
 .update-bar button{border:none;background:var(--blue);color:#fff;font-size:12px;font-weight:800;padding:6px 12px;border-radius:9px;cursor:pointer;}
 .update-bar i{font-style:normal;opacity:.6;cursor:pointer;padding:0 3px;}
+
+/* ========== 书词破：蓝色卡片「破」+ 可撤销提示 ========== */
+.wc-break{
+  width:34px;height:34px;border:none;border-radius:50%;
+  background:linear-gradient(145deg,#FFB347,#FF6B2C);color:#fff;
+  font-size:17px;font-weight:800;line-height:1;cursor:pointer;
+  box-shadow:0 4px 14px rgba(255,107,44,.4);
+  transition:transform .18s,box-shadow .18s;
+}
+.wc-break:active{transform:scale(.88);box-shadow:0 2px 8px rgba(255,107,44,.35);}
+html.dark .wc-break{background:linear-gradient(145deg,#FFC36B,#FF7A3D);}
+.toast{display:flex;align-items:center;gap:12px;pointer-events:auto;}
+.toast-act{
+  border:none;background:rgba(255,255,255,.18);color:#fff;font-size:12px;font-weight:700;
+  padding:5px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;
+}
+.toast-act:active{transform:scale(.95);}
+html.dark .toast-act{background:rgba(14,20,32,.15);color:#0E1420;}
+
+/* ========== 书词破 · 单元词表页（图上方 / 操作下方） ========== */
+.unitlist-head{display:flex;align-items:center;gap:12px;}
+.ul-back{
+  flex:0 0 auto;width:38px;height:38px;border:none;border-radius:12px;
+  background:var(--blue-l,#EAF1FF);color:var(--blue-d,#2F68E8);font-size:20px;font-weight:700;cursor:pointer;
+}
+.unitlist-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  background:var(--card,#fff);border-radius:14px;padding:12px 14px;margin:4px 0 14px;
+  box-shadow:0 3px 14px rgba(40,70,130,.06);
+}
+.ul-switch{display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;color:var(--ink,#1A2440);}
+.ul-switch b{font-weight:700;}
+.ul-count{font-size:12px;color:var(--ink2,#7A86A0);}
+.unit-word-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));
+  gap:12px;padding:2px 0 8px;
+}
+.uw-card{
+  background:var(--card,#fff);border-radius:16px;overflow:hidden;
+  box-shadow:0 4px 16px rgba(35,65,120,.08);
+  border:1px solid rgba(80,120,190,.08);
+  display:flex;flex-direction:column;
+}
+.uw-pic{
+  position:relative;height:104px;background:linear-gradient(145deg,#4C8DFF,#2F6BE0);
+  display:flex;align-items:center;justify-content:center;overflow:hidden;
+}
+.uw-pic img{width:100%;height:100%;object-fit:cover;display:block;}
+.uw-ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;}
+.uw-ph span{font-size:46px;font-weight:800;color:rgba(255,255,255,.85);font-family:Georgia,serif;}
+.uw-badge{
+  position:absolute;left:8px;top:8px;background:rgba(12,28,60,.42);color:#fff;
+  font-size:10px;padding:3px 7px;border-radius:8px;backdrop-filter:blur(4px);
+}
+.uw-body{padding:10px 11px 11px;display:flex;flex-direction:column;gap:4px;flex:1;}
+.uw-row{display:flex;align-items:center;gap:6px;}
+.uw-word{font-size:15px;color:var(--ink,#16203A);word-break:break-word;line-height:1.2;}
+.uw-speak{border:none;background:none;font-size:13px;cursor:pointer;padding:0 2px;}
+.uw-phon{font-size:10.5px;color:var(--ink2,#8090AA);font-family:"SF Mono",Consolas,monospace;}
+.uw-mean{font-size:12px;color:var(--ink,#27334D);line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:34px;}
+.uw-def{font-size:10px;color:var(--ink2,#8090AA);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.uw-acts{display:flex;gap:5px;margin-top:auto;padding-top:8px;}
+.uw-act{
+  flex:1;min-width:0;border:none;border-radius:9px;padding:7px 2px;cursor:pointer;
+  font-size:11.5px;font-weight:700;line-height:1;transition:transform .15s;
+}
+.uw-act:active{transform:scale(.94);}
+.uw-star{background:#FFF4D6;color:#B98000;}
+.uw-star.on{background:#FFE38A;color:#8A5A00;}
+.uw-break{background:linear-gradient(145deg,#FFB347,#FF6B2C);color:#fff;box-shadow:0 2px 8px rgba(255,107,44,.28);}
+.uw-detail{background:var(--blue-l,#EAF1FF);color:var(--blue-d,#2F68E8);}
+.ul-foot{display:flex;gap:10px;margin:14px 0 6px;}
+.ul-foot .btn{flex:1;}
+html.dark .ul-back,html.dark .uw-detail{background:#26334A;color:#BBD4FF;}
+html.dark .uw-card{background:#1B2538;border-color:#2A3850;}
+html.dark .uw-star{background:#4A3A12;color:#FFD873;}
+html.dark .uw-word,html.dark .uw-mean{color:#E8EEF9;}
+html.dark .uw-phon,html.dark .uw-def{color:#9BAAC4;}

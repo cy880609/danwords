@@ -6,16 +6,16 @@
 <meta name="theme-color" content="#3D7EFF">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="书词斩">
+<meta name="apple-mobile-web-app-title" content="书词破">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="书词斩：看图选义式背单词，打卡日历、斩字反馈、艾宾浩斯复习，支持自建词库与多设备同步。">
-<meta property="og:title" content="书词斩">
-<meta property="og:site_name" content="书词斩">
-<meta property="og:description" content="书词斩 · 斩下每一个单词。看图选义、每日打卡、跨设备同步。">
+<meta name="description" content="书词破：看图选义式背单词，打卡日历、破字反馈、艾宾浩斯复习，支持自建词库与多设备同步。">
+<meta property="og:title" content="书词破">
+<meta property="og:site_name" content="书词破">
+<meta property="og:description" content="书词破 · 攻破每一个单词。看图选义、每日打卡、跨设备同步。">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<title>书词斩</title>
+<title>书词破</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -23,9 +23,9 @@
   <!-- 顶部栏 -->
   <header class="topbar" id="topbar">
     <div class="brand" onclick="App.go('home')">
-      <img class="brand-icon" src="icon-192.png" alt="书词斩">
+      <img class="brand-icon" src="icon-192.png" alt="书词破">
       <div class="brand-text">
-        <strong>书词斩</strong>
+        <strong>书词破</strong>
         <span id="brandSub">读写教程2</span>
       </div>
     </div>
@@ -33,7 +33,7 @@
       <button class="pill streak-pill" onclick="App.go('profile')" title="连续打卡">
         <span class="flame">🔥</span><b id="topStreak">0</b>
       </button>
-      <button class="pill coin-pill" onclick="App.go('profile')" title="斩币">
+      <button class="pill coin-pill" onclick="App.go('profile')" title="金币">
         <span class="coin">🪙</span><b id="topCoins">0</b>
       </button>
       <button class="icon-btn" id="themeToggle" onclick="App.cycleTheme()" title="切换日间/夜间">🌗</button>
@@ -52,7 +52,7 @@
 
       <div class="hello">
         <div class="hello-date" id="helloDate">12月4日 周四</div>
-        <h1 class="hello-title" id="heroTitle">今天，斩下 20 个单词</h1>
+        <h1 class="hello-title" id="heroTitle">今天，攻破 20 个单词</h1>
       </div>
 
       <div class="plan-card">
@@ -143,7 +143,7 @@
 
       <div class="card tip-card">
         <span class="tip-emoji">💡</span>
-        <div><b>怎么学最快</b>：先看单词、听发音，再从四个释义里选出正确的一个。选对即刻「斩」掉，选错会进复习。每天 20 词，一个月拿下这本词书。</div>
+        <div><b>怎么学最快</b>：先看单词、听发音，再从四个释义里选出正确的一个。选对即刻「破」掉，选错会进复习。每天 20 词，一个月拿下这本词书。</div>
       </div>
     </section>
 
@@ -174,6 +174,7 @@
             </button>
             <button class="wc-speak-mini" onclick="Speak.open(App.currentWord())" aria-label="跟读">🎤</button>
             <button class="wc-detail" onclick="Detail.open(App.currentWord())" aria-label="词条详情">⋯</button>
+            <button class="wc-break" id="fcBreak" onclick="App.breakCurrent()" aria-label="破掉这个词">破</button>
           </div>
         </div>
 
@@ -194,10 +195,10 @@
           <div class="done-badge" id="doneBadge">🎉</div>
           <h2 id="doneTitle">今日任务完成</h2>
           <div class="done-grid">
-            <div><b id="doneCount">0</b><span>斩下单词</span></div>
+            <div><b id="doneCount">0</b><span>攻破单词</span></div>
             <div><b id="doneAcc">0%</b><span>正确率</span></div>
             <div><b id="doneTime">0′</b><span>用时</span></div>
-            <div><b id="doneCoin">0</b><span>获得斩币</span></div>
+            <div><b id="doneCoin">0</b><span>获得金币</span></div>
           </div>
           <div class="done-actions">
             <button class="btn btn-primary btn-lg" onclick="App.startStudy()">再学一组</button>
@@ -225,7 +226,7 @@
 
       <div class="stat3">
         <div class="s3"><b id="reviewSoon">0</b><span>明天到期</span></div>
-        <div class="s3"><b id="reviewMastered">0</b><span>已斩</span></div>
+        <div class="s3"><b id="reviewMastered">0</b><span>已破</span></div>
         <div class="s3"><b id="reviewRate">0%</b><span>复习正确率</span></div>
       </div>
 
@@ -253,13 +254,13 @@
         <p class="muted">当前词书与参与学习的单元</p>
       </div>
 
-      <div class="shelf-cover">
-        <div class="cover-tag">正在学习</div>
+    <div class="shelf-cover" onclick="App.openUnitList('ALL')" title="查看整本书所有单词">
+      <div class="cover-tag">正在学习 · 点开看全部单词</div>
         <h3>读写教程2</h3>
         <p id="shelfMeta">429 词 · 6 个单元</p>
         <div class="cover-bar"><div id="shelfBar"></div></div>
         <div class="cover-foot">
-          <span id="shelfPct">已斩 0%</span>
+          <span id="shelfPct">已破 0%</span>
           <span id="shelfLeft">剩余 429 词</span>
         </div>
       </div>
@@ -280,6 +281,29 @@
       </div>
     </section>
 
+    <!-- ========== 单元词表：图上方 / 操作下方 ========== -->
+    <section class="page" id="page-unit">
+      <div class="page-head unitlist-head">
+        <button class="ul-back" onclick="App.go('shelf')" aria-label="返回词书">←</button>
+        <div>
+          <h2 id="unitListTitle">读写教程2</h2>
+          <p class="muted" id="unitListSub">全部单词</p>
+        </div>
+      </div>
+      <div class="unitlist-bar">
+        <label class="ul-switch" onclick="event.preventDefault();App.toggleSimplify()">
+          <span class="switch" id="ulSimplifySwitch"></span>
+          <b>简化中文释义</b>
+        </label>
+        <span class="ul-count" id="unitListCount">0 词</span>
+      </div>
+      <div class="unit-word-grid" id="unitWordGrid"></div>
+      <div class="ul-foot">
+        <button class="btn btn-ghost btn-sm" onclick="App.unitBack()">返回上一级</button>
+        <button class="btn btn-primary btn-sm" onclick="App.studyUnitList()">学这一组</button>
+      </div>
+    </section>
+
     <!-- ========== 我的 ========== -->
     <section class="page" id="page-profile">
       <div class="profile-head">
@@ -293,7 +317,7 @@
       <div class="stat3 four">
         <div class="s3"><b id="statStreak">0</b><span>连续天数</span></div>
         <div class="s3"><b id="statDays">0</b><span>学习天数</span></div>
-        <div class="s3"><b id="statMastered">0</b><span>已斩单词</span></div>
+        <div class="s3"><b id="statMastered">0</b><span>已破单词</span></div>
         <div class="s3"><b id="statRate">0%</b><span>正确率</span></div>
       </div>
 
@@ -325,7 +349,7 @@
         </button>
         <button class="menu-item" onclick="App.go('badge')">
           <span class="mi-icon i-amber">🏅</span>
-          <span class="mi-text"><b>成就</b><small id="miBadge">解锁成就领取斩币</small></span>
+          <span class="mi-text"><b>成就</b><small id="miBadge">解锁成就领取金币</small></span>
           <span class="chev">›</span>
         </button>
         <button class="menu-item" onclick="App.go('stats')">
@@ -362,7 +386,7 @@
         <input type="file" id="importFile" accept="application/json,.json" style="display:none" onchange="App.importData(this)">
         <button class="btn btn-danger btn-sm" onclick="App.resetData()">🗑 清空学习记录</button>
       </div>
-      <div class="version-note">书词斩 · 读写教程2 核心词汇 · 本地优先，云端可选</div>
+      <div class="version-note">书词破 · 读写教程2 核心词汇 · 本地优先，云端可选</div>
     </section>
 
     <!-- ========== 限时挑战 ========== -->
@@ -435,7 +459,7 @@
     <section class="page" id="page-stats">
       <div class="page-head">
         <h2>学习统计</h2>
-        <p class="muted">每一次斩词都留下了痕迹</p>
+        <p class="muted">每一次攻词都留下了痕迹</p>
       </div>
       <div id="statsBody"></div>
     </section>
@@ -448,9 +472,9 @@
       </div>
       <div class="card badge-hero">
         <div class="bh-left">
-          <div class="bh-title">斩币余额</div>
+          <div class="bh-title">金币余额</div>
           <div class="bh-coins"><span class="coin">🪙</span><b id="badgeCoins">0</b></div>
-          <div class="bh-note">解锁成就即可领取斩币</div>
+          <div class="bh-note">解锁成就即可领取金币</div>
         </div>
         <div class="bh-right">
           <svg viewBox="0 0 120 120">
@@ -499,7 +523,7 @@
       <div class="quiz-result card" id="quizResult" style="display:none"></div>
     </section>
 
-    <!-- ========== 错题本 / 已斩词 ========== -->
+    <!-- ========== 错题本 / 已攻词 ========== -->
     <section class="page" id="page-wrong">
       <div class="page-head">
         <h2 id="wrongTitle">错题本</h2>
@@ -516,7 +540,8 @@
 
       <div class="seg-tabs" id="wrongTabs">
         <button class="seg on" data-tab="wrong" onclick="App.switchWrongTab('wrong')">错题 <i id="tabWrongN">0</i></button>
-        <button class="seg" data-tab="chopped" onclick="App.switchWrongTab('chopped')">已斩 <i id="tabChopN">0</i></button>
+        <button class="seg" data-tab="chopped" onclick="App.switchWrongTab('chopped')">已掌握 <i id="tabChopN">0</i></button>
+        <button class="seg" data-tab="broken" onclick="App.switchWrongTab('broken')">已破 <i id="tabBrokenN">0</i></button>
       </div>
 
       <div class="card wrong-tip" id="wrongTip"></div>
@@ -552,7 +577,7 @@
         <div class="bb-actions">
           <button onclick="App.batchStar(true)">⭐ 收藏</button>
           <button onclick="App.batchStar(false)">☆ 取消</button>
-          <button onclick="App.batchChop()">⚔ 斩掉</button>
+          <button onclick="App.batchChop()">⚔ 破掉</button>
           <button onclick="App.batchQuiz()">✏️ 测试</button>
           <button onclick="App.batchExport()">📤 导出</button>
         </div>
@@ -626,7 +651,7 @@
           </div>
         </div>
         <div class="setting-row">
-          <div><b>每日提醒</b><p class="muted" id="remindNote">开启后每天定时提醒你来斩词</p></div>
+          <div><b>每日提醒</b><p class="muted" id="remindNote">开启后每天定时提醒你来攻词</p></div>
           <div class="remind-ctl">
             <input type="time" id="remindTime" class="time-input" value="20:00" onchange="Remind.setTime(this.value)">
             <button class="switch" id="remindToggle" aria-pressed="false" onclick="if(state.settings.remindOn)Remind.disable();else Remind.enable()"></button>
@@ -797,7 +822,7 @@
       <div class="bm-burst"></div>
       <div class="bm-icon" id="badgeIcon">🏅</div>
       <div class="bm-tip">成就解锁</div>
-      <h3 id="badgeName">第一斩</h3>
+      <h3 id="badgeName">第一破</h3>
       <p id="badgeDesc">第一次学完一组单词</p>
       <div class="bm-coin"><span class="coin">🪙</span><b id="badgeCoin">+10</b></div>
       <div class="bm-more" id="badgeMore"></div>
@@ -829,6 +854,7 @@
 </div>
 
 <script src="data.js"></script>
+<script src="dict-data.js"></script>
 <script src="app.js"></script>
 <script>
 if ('serviceWorker' in navigator) {

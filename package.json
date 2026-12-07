@@ -1,9 +1,10 @@
 {
-  "name": "danwords-sync",
+  "name": "shucizhan-web",
   "version": "1.0.0",
   "private": true,
-  "type": "module",
-  "dependencies": {
-    "@edgeone/pages-blob": "latest"
+  "description": "书词破：静态站点 + 跨设备同步 + 云端词库",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
   }
 }

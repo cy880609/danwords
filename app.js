@@ -1,4 +1,4 @@
-/* ==================== 书词斩 App ==================== */
+/* ==================== 书词破 App ==================== */
 'use strict';
 
 const UNIT_PREFIX = '读写教程2';
@@ -18,10 +18,12 @@ const QUIZ_NAMES = {
 };
 
 const defaultState = () => ({
-  settings: { dailyGoal: 20, rate: 0.9, sound: true, ttsMode: 'auto', units: UNIT_NAMES.slice(), remindOn: false, remindAt: '20:00', dark: false },
+  settings: { dailyGoal: 20, rate: 0.9, sound: true, ttsMode: 'auto', simplify: false, units: UNIT_NAMES.slice(), remindOn: false, remindAt: '20:00', dark: false },
   coins: 0,
   // word -> {level, due, seen, correct, wrong, starred, last}
   prog: {},
+  // 被「破」删除的词：word -> 时间戳（可从错题本恢复）
+  broken: {},
   // 'YYYY-MM-DD' -> {learned:0, quiz:0, correct:0}
   history: {},
   lastStudyDate: '',
@@ -53,6 +55,7 @@ function load(){
       if(!s.settings.units.length) s.settings.units = UNIT_NAMES.slice();
     }
     s.prog = s.prog || {}; s.history = s.history || {};
+    s.broken = s.broken || {};
     s.coins = s.coins || 0;
     s.badges = s.badges || {};
     s.stats = Object.assign({ bestStreak:0, perfectQuiz:0, totalQuiz:0, chopCount:0, pronounce:{good:0,fair:0,bad:0} }, s.stats||{});
@@ -81,12 +84,38 @@ function refreshWords(){
 }
 function todayStr(d=new Date()){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function getToday(){ const k=todayStr(); if(!state.history[k]) state.history[k]={learned:0,quiz:0,correct:0}; return state.history[k]; }
-function activeWords(){ return WORDS.filter(w=>state.settings.units.includes(w.unit)); }
+function activeWords(){ return visibleWords().filter(w=>state.settings.units.includes(w.unit)); }
 // 兼容传单词对象或单词字符串两种写法
 function wkey(w){ return typeof w==='string' ? w : (w && (w.word || String(w))) || ''; }
 function getProg(w){ return state.prog[wkey(w)] || null; }
 function ensureProg(w){ const k=wkey(w); if(!state.prog[k]) state.prog[k]={level:0,due:0,seen:0,correct:0,wrong:0,starred:false,last:0}; return state.prog[k]; }
 function isMastered(w){ const p=getProg(w); return !!(p && p.level>=7); }
+// 「破」= 从词库彻底移除（可恢复）；与「已掌握」是两件事
+function isBroken(w){ return !!state.broken[wkey(w)]; }
+function visibleWords(){ return WORDS.filter(w=>!isBroken(w)); }
+function breakWord(word){
+  const k=String(word||'').trim(); if(!k) return;
+  state.broken[k]=Date.now();
+  state.stats.chopCount=(state.stats.chopCount||0)+1;
+  save(); App.updateChrome();
+  const refresh=()=>{
+    const on=id=>{const el=document.getElementById(id);return el&&el.classList.contains('active');};
+    if(on('page-shelf')) App.renderShelf();
+    if(on('page-book')) App.renderBook();
+    if(on('page-wrong')) App.renderWrong();
+    if(on('page-unit')) App.renderUnitList();
+    if(on('page-home')) App.renderHome();
+    if(document.getElementById('detailModal').classList.contains('show')) Detail.close();
+  };
+  refresh();
+  App.toast('已破：'+k+' 已移除', {label:'撤销', fn:()=>{ delete state.broken[k]; save(); refresh(); App.toast('已恢复'); }});
+}
+function restoreWord(word){
+  delete state.broken[String(word||'').trim()]; save(); App.updateChrome();
+  App.renderWrong();
+  if(document.getElementById('page-unit').classList.contains('active')) App.renderUnitList();
+  App.toast('已恢复');
+}
 function dueWords(){ const now=Date.now(); return activeWords().filter(w=>{const p=getProg(w); return p && p.seen>0 && p.due<=now && !isMastered(w);}); }
 function newWords(){ return activeWords().filter(w=>!getProg(w)); }
 function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
@@ -203,8 +232,10 @@ const Dict = {
   mem: {},
   pending: {},
   load(){
-    try{ this.mem = JSON.parse(localStorage.getItem(DICT_CACHE_KEY) || '{}') || {}; }
-    catch(e){ this.mem = {}; }
+    // 打包数据为所有入口提供同一份权威内容：任意页面点进同一个词，释义/例句/词根/拓展完全一致
+    const base = (window.DICT_DATA && typeof window.DICT_DATA==='object') ? window.DICT_DATA : {};
+    try{ this.mem = Object.assign({}, base, JSON.parse(localStorage.getItem(DICT_CACHE_KEY) || '{}') || {}); }
+    catch(e){ this.mem = Object.assign({}, base); }
   },
   persist(){
     try{ localStorage.setItem(DICT_CACHE_KEY, JSON.stringify(this.mem)); }catch(e){}
@@ -311,19 +342,24 @@ const Detail = {
     if(document.getElementById('page-book').classList.contains('active')) App.renderBook();
     App.toast(p.starred?'已加入收藏 ⭐':'已取消收藏');
   },
-  // 直接把词标记为已掌握（斩）
+  // 直接把词标记为已掌握（破）
   chop(){
     const w=this.word; if(!w) return;
     const p=ensureProg(w.word);
     p.seen=(p.seen||0)+1; p.level=7; p.due=Date.now()+INTERVALS[7]*DAY; p.last=Date.now();
     const t=getToday(); t.learned=(t.learned||0)+1;
     state.coins=(state.coins||0)+3; save(); App.updateChrome();
-    App.toast('已斩！明天起不再出现');
+    App.toast('已破！明天起不再出现');
     this.close();
     if(document.getElementById('page-book').classList.contains('active')) App.renderBook();
     if(document.getElementById('page-shelf').classList.contains('active')) App.renderShelf();
     if(document.getElementById('page-home').classList.contains('active')) App.renderHome();
     if(document.getElementById('page-wrong').classList.contains('active')) App.renderWrong();
+  },
+  // 详情页「破」：删除词条（可在错题本恢复）
+  breakIt(){
+    const w=this.word; if(!w) return;
+    breakWord(w.word);
   },
   render(){
     const w=this.word; if(!w) return;
@@ -402,24 +438,31 @@ const Detail = {
             : '<div class="dt-empty">暂无例句</div>')+
         '</div>';
     }else if(this.tab==='root'){
-      body= rels.length
-        ? rels.map(g=>'<div class="dt-sec"><div class="dt-sec-t">'+escapeHtml(g.pos||'派生')+'</div><div class="dt-rels">'+
-            g.words.map(x=>'<button class="rel-chip'+(inBook(x.word)?' inbook':'')+'" onclick="Detail.jump(\''+escapeHtml(x.word)+'\')">'+
-              '<b>'+escapeHtml(x.word)+'</b><span>'+escapeHtml(x.tran)+'</span></button>').join('')+'</div></div>').join('')
-        : '<div class="dt-empty pad">这个词没有同根词数据</div>';
+      // 同根词优先；没有时用「词源构词 + 词形变化」兜底，尽量让每个词都有词根内容
+      let root='';
+      if(rels.length) root+=rels.map(g=>'<div class="dt-sec"><div class="dt-sec-t">'+escapeHtml(g.pos||'派生')+'</div><div class="dt-rels">'+
+        g.words.map(x=>'<button class="rel-chip'+(inBook(x.word)?' inbook':'')+'" onclick="Detail.jump(\''+escapeHtml(x.word)+'\')">'+
+          '<b>'+escapeHtml(x.word)+'</b><span>'+escapeHtml(x.tran)+'</span></button>').join('')+'</div></div>').join('');
+      if(etym) root+='<div class="dt-sec"><div class="dt-sec-t">词源 / 构词</div><div class="dt-etym">'+escapeHtml(etym).replace(/\n/g,'<br>')+'</div></div>';
+      if(wfs.length) root+='<div class="dt-sec"><div class="dt-sec-t">词形变化</div><div class="dt-wfs">'+
+        wfs.map(f=>'<span class="wf"><i>'+escapeHtml(f.name)+'</i>'+escapeHtml(f.value)+'</span>').join('')+'</div></div>';
+      body=root||'<div class="dt-empty pad">这个词没有同根词数据</div>';
     }else{
-      body=
-        (syno.length?'<div class="dt-sec"><div class="dt-sec-t">同义词</div>'+
-          syno.map(g=>'<div class="dt-syno"><span class="ee-pos">'+escapeHtml(g.pos)+'</span><div>'+
-            '<div class="syno-ws">'+g.words.map(x=>'<button class="syno-chip'+(inBook(x)?' inbook':'')+'" onclick="Detail.jump(\''+escapeHtml(x)+'\')">'+escapeHtml(x)+'</button>').join('')+'</div>'+
-            (g.tran?'<div class="syno-tran">'+escapeHtml(g.tran)+'</div>':'')+'</div></div>').join('')+'</div>':'')+
-        (!syno.length?'<div class="dt-empty pad">这个词没有同义词数据</div>':'');
+      // 拓展：同义词 + 英英释义 + 考试标签，保证每个词都有可看的内容
+      let more='';
+      if(syno.length) more+=syno.map(g=>'<div class="dt-sec"><div class="dt-sec-t">同义词</div><div class="dt-syno"><span class="ee-pos">'+escapeHtml(g.pos)+'</span><div>'+
+        '<div class="syno-ws">'+g.words.map(x=>'<button class="syno-chip'+(inBook(x)?' inbook':'')+'" onclick="Detail.jump(\''+escapeHtml(x)+'\')">'+escapeHtml(x)+'</button>').join('')+'</div>'+
+        (g.tran?'<div class="syno-tran">'+escapeHtml(g.tran)+'</div>':'')+'</div></div></div>').join('');
+      if(ee.length) more+='<div class="dt-sec"><div class="dt-sec-t">英英释义</div>'+
+        ee.map(g=>'<div class="dt-ee"><span class="ee-pos">'+escapeHtml(g.pos)+'</span><div>'+g.defs.map(x=>'<p>'+escapeHtml(x)+'</p>').join('')+'</div></div>').join('')+'</div>';
+      if(exam.length) more+='<div class="dt-sec"><div class="dt-sec-t">考试范围</div><div class="dt-tags">'+exam.map(e=>'<span class="dt-exam">'+escapeHtml(e)+'</span>').join('')+'</div></div>';
+      body=more||'<div class="dt-empty pad">这个词没有拓展数据</div>';
     }
 
     box.innerHTML=head+'<div class="dt-pane">'+body+'</div>'+
       '<div class="dt-actions">'+
         '<button class="btn btn-ghost" onclick="Detail.close()">关闭</button>'+
-        '<button class="btn btn-chop" onclick="Detail.chop()">斩了这个词</button>'+
+        '<button class="btn btn-chop" onclick="Detail.breakIt()">破</button>'+
       '</div>';
   }
 };
@@ -439,14 +482,14 @@ function highlightWord(sentence, word){
   try{ return safe.replace(new RegExp('('+w+'\\w*)','ig'),'<mark>$1</mark>'); }catch(e){ return safe; }
 }
 
-/* ==================== 成就系统：解锁条件 + 斩币奖励 ==================== */
+/* ==================== 成就系统：解锁条件 + 金币奖励 ==================== */
 const BADGE_LIST = [
-  { id:'first',     icon:'🌱', name:'第一斩',     desc:'第一次学完一组单词',       coin:10,  prog:()=>[totalLearned(),1] },
-  { id:'d7',        icon:'🔥', name:'七日连斩',   desc:'连续打卡达到 7 天',          coin:30,  prog:()=>[App.calcStreak(),7] },
+  { id:'first',     icon:'🌱', name:'第一破',     desc:'第一次学完一组单词',       coin:10,  prog:()=>[totalLearned(),1] },
+  { id:'d7',        icon:'🔥', name:'七日连破',   desc:'连续打卡达到 7 天',          coin:30,  prog:()=>[App.calcStreak(),7] },
   { id:'d30',       icon:'👑', name:'月度常胜',   desc:'连续打卡达到 30 天',         coin:120, prog:()=>[Math.max(App.calcStreak(),state.stats.bestStreak||0),30] },
-  { id:'c50',       icon:'⚔️', name:'斩词新手',   desc:'累计斩掉 50 个单词',         coin:20,  prog:()=>[masteredCount(),50] },
-  { id:'c200',      icon:'🗡️', name:'斩词高手',   desc:'累计斩掉 200 个单词',        coin:60,  prog:()=>[masteredCount(),200] },
-  { id:'c429',      icon:'🏆', name:'整本斩完',   desc:'把当前词书全部斩完',         coin:200, prog:()=>[masteredCount(),activeWords().length] },
+  { id:'c50',       icon:'⚔️', name:'破词新手',   desc:'累计攻破 50 个单词',         coin:20,  prog:()=>[masteredCount(),50] },
+  { id:'c200',      icon:'🗡️', name:'破词高手',   desc:'累计攻破 200 个单词',        coin:60,  prog:()=>[masteredCount(),200] },
+  { id:'c429',      icon:'🏆', name:'整本破完',   desc:'把当前词书全部破完',         coin:200, prog:()=>[masteredCount(),activeWords().length] },
   { id:'acc90',     icon:'🎯', name:'稳准狠',     desc:'总正确率达到 90%（至少 50 题）', coin:40, prog:()=>[totalAnswered()>=50?accRate():0,90] },
   { id:'perfect',   icon:'💎', name:'满分通关',   desc:'小测试拿到 100%',            coin:30,  prog:()=>[state.stats.perfectQuiz||0,1] },
   { id:'quiz10',    icon:'📝', name:'测试达人',   desc:'累计完成 10 组小测试',        coin:25,  prog:()=>[state.stats.totalQuiz||0,10] },
@@ -455,7 +498,7 @@ const BADGE_LIST = [
   { id:'goal20',    icon:'🌟', name:'坚持成习',   desc:'累计 20 天完成每日目标',      coin:80,  prog:()=>[goalDays(),20] }
 ];
 function totalLearned(){ let n=0; Object.values(state.history).forEach(h=>{ n+=(h.learned||0)+(h.quiz||0); }); return n; }
-function masteredCount(){ return WORDS.filter(w=>isMastered(w.word)).length; }
+function masteredCount(){ return visibleWords().filter(w=>isMastered(w)).length; }
 function totalAnswered(){ let c=0,w=0; Object.values(state.prog).forEach(p=>{ c+=p.correct||0; w+=p.wrong||0; }); return c+w; }
 function accRate(){ const t=totalAnswered(); return t?Math.round((t-(Object.values(state.prog).reduce((s,p)=>s+(p.wrong||0),0)))/t*100):0; }
 function goalDays(){ return Object.values(state.history).filter(h=>(h.learned||0)>=state.settings.dailyGoal).length; }
@@ -493,7 +536,7 @@ const Badge = {
     save(); App.updateChrome();
     const m=document.getElementById('badgeModal'); if(m) m.classList.remove('show');
     this.pending=null;
-    App.toast('获得「'+b.name+'」 +'+b.coin+' 斩币');
+    App.toast('获得「'+b.name+'」 +'+b.coin+' 金币');
     if(document.getElementById('page-badge').classList.contains('active')) this.render();
     // 连续解锁：领完一个再查一次
     setTimeout(()=>this.check(),500);
@@ -535,7 +578,7 @@ const Badge = {
     state.badges[b.id]=Date.now();
     state.coins=(state.coins||0)+b.coin;
     save(); App.updateChrome(); this.render();
-    App.toast('获得「'+b.name+'」 +'+b.coin+' 斩币');
+    App.toast('获得「'+b.name+'」 +'+b.coin+' 金币');
   }
 };
 
@@ -562,7 +605,7 @@ const ShareCard = {
 
     // 标题
     g.fillStyle='#fff'; g.font='800 46px -apple-system,"Segoe UI","PingFang SC",sans-serif';
-    g.fillText('书词斩',48,110);
+    g.fillText('书词破',48,110);
     g.font='500 22px -apple-system,"Segoe UI","PingFang SC",sans-serif';
     g.fillStyle='rgba(255,255,255,.82)';
     g.fillText('我的学习报告 · '+todayStr(),48,150);
@@ -581,11 +624,11 @@ const ShareCard = {
     g.beginPath(); g.moveTo(cx+40,cy+232); g.lineTo(cx+cw-40,cy+232); g.stroke();
 
     // 三格统计
-    const mastered=WORDS.filter(w=>isMastered(w.word)).length;
+    const mastered=visibleWords().filter(w=>isMastered(w)).length;
     const days=Object.values(state.history).filter(h=>(h.learned||0)>0||(h.quiz||0)>0).length;
     const t=getToday();
     const cols=[
-      {v:String(mastered), l:'已斩单词'},
+      {v:String(mastered), l:'已破单词'},
       {v:String(days), l:'学习天数'},
       {v:String(t.learned||0), l:'今日已学'}
     ];
@@ -626,7 +669,7 @@ const ShareCard = {
     // 底部标语
     g.textAlign='center';
     g.fillStyle='rgba(255,255,255,.9)'; g.font='600 24px -apple-system,"Segoe UI","PingFang SC",sans-serif';
-    g.fillText('斩下每一个单词',W/2,H-84);
+    g.fillText('攻破每一个单词',W/2,H-84);
     g.fillStyle='rgba(255,255,255,.6)'; g.font='500 18px -apple-system,"Segoe UI","PingFang SC",sans-serif';
     g.fillText(location.host||'shucizhan',W/2,H-52);
     return cv.toDataURL('image/png');
@@ -649,7 +692,7 @@ const ShareCard = {
   close(){ const m=document.getElementById('shareModal'); if(m) m.classList.remove('show'); },
   save(){
     if(!this.url) return;
-    const a=document.createElement('a'); a.href=this.url; a.download='书词斩学习报告_'+todayStr()+'.png'; a.click();
+    const a=document.createElement('a'); a.href=this.url; a.download='书词破学习报告_'+todayStr()+'.png'; a.click();
     App.toast('图片已保存');
   },
   share(){
@@ -657,7 +700,7 @@ const ShareCard = {
     fetch(this.url).then(r=>r.blob()).then(blob=>{
       const file=new File([blob],'shucizhan.png',{type:'image/png'});
       if(navigator.canShare && navigator.canShare({files:[file]})){
-        return navigator.share({files:[file],title:'书词斩学习报告',text:'我今天在书词斩斩了 '+getToday().learned+' 个单词！'});
+        return navigator.share({files:[file],title:'书词破学习报告',text:'我今天在书词破破了 '+getToday().learned+' 个单词！'});
       }
       this.save();
     }).catch(()=>this.save());
@@ -684,12 +727,12 @@ const Remind = {
     if((t.learned||0)>0) return;
     localStorage.setItem(key,'1');
     const due=dueWords().length;
-    const msg='今天还没斩词'+(due?'，有 '+due+' 个词待复习':'');
+    const msg='今天还没攻词'+(due?'，有 '+due+' 个词待复习':'');
     this.fire(msg);
   },
   fire(msg){
     if('Notification' in window && Notification.permission==='granted'){
-      try{ new Notification('书词斩',{body:msg,icon:'icon-192.png'}); return; }catch(e){}
+      try{ new Notification('书词破',{body:msg,icon:'icon-192.png'}); return; }catch(e){}
     }
     App.toast('⏰ '+msg);
   },
@@ -699,7 +742,7 @@ const Remind = {
     let p=Notification.permission;
     if(p==='default'){ try{ p=await Notification.requestPermission(); }catch(e){ p='denied'; } }
     s.remindOn=true; save(); this.render();
-    if(p==='granted'){ App.toast('提醒已开启，将于 '+s.remindAt+' 提醒你'); this.fire('提醒已开启，今天一起斩几个词吧'); }
+    if(p==='granted'){ App.toast('提醒已开启，将于 '+s.remindAt+' 提醒你'); this.fire('提醒已开启，今天一起破几个词吧'); }
     else App.toast('通知权限未授予，将只在打开应用时提醒');
   },
   disable(){ state.settings.remindOn=false; save(); this.render(); App.toast('提醒已关闭'); },
@@ -710,7 +753,7 @@ const Remind = {
     const b=document.getElementById('remindToggle');
     if(b){ b.classList.toggle('on',!!s.remindOn); b.setAttribute('aria-pressed',s.remindOn?'true':'false'); }
     const n=document.getElementById('remindNote');
-    if(n) n.textContent = s.remindOn ? ('每天 '+s.remindAt+' 提醒，当天已学则不再打扰') : '开启后每天定时提醒你来斩词';
+    if(n) n.textContent = s.remindOn ? ('每天 '+s.remindAt+' 提醒，当天已学则不再打扰') : '开启后每天定时提醒你来攻词';
   }
 };
 
@@ -836,13 +879,13 @@ const Daily = {
       '<div id="dwSent"></div>'+
       '<div class="dw-actions">'+
         '<button class="dw-btn" onclick="Daily.openDetail()">查看完整词条</button>'+
-        '<button class="dw-btn primary" id="dwChop" onclick="Daily.chop()">斩了这个词</button>'+
+        '<button class="dw-btn primary" id="dwChop" onclick="Daily.breakIt()">破</button>'+
       '</div>';
     box.innerHTML=html;
     const p=getProg(w.word);
     if(isMastered(w.word)){
       const b=document.getElementById('dwChop');
-      if(b){ b.textContent='已斩 ✓'; b.classList.add('done'); b.disabled=true; }
+      if(b){ b.textContent='已破 ✓'; b.classList.add('done'); b.disabled=true; }
     }
     Dict.fetch(w.word, rec=>{
       const el=document.getElementById('dwSent');
@@ -855,6 +898,11 @@ const Daily = {
   chop(){
     const w=this.word; if(!w) return;
     Detail.word=w; Detail.chop();
+    this.render();
+  },
+  breakIt(){
+    const w=this.word; if(!w) return;
+    breakWord(w.word);
     this.render();
   }
 };
@@ -998,7 +1046,7 @@ const Rush = {
         '<div><b>'+this.best+'</b><span>最高连击</span></div>'+
         '<div><b>'+Math.max(best,this.score)+'</b><span>历史最佳</span></div>'+
       '</div>'+
-      (gain?'<div class="rr-coin">🪙 +'+gain+' 斩币</div>':'')+
+      (gain?'<div class="rr-coin">🪙 +'+gain+' 金币</div>':'')+
       '<div class="rr-actions">'+
         '<button class="btn btn-ghost" onclick="Rush.reset()">返回</button>'+
         '<button class="btn btn-primary" onclick="Rush.start()">再来一局</button>'+
@@ -1028,7 +1076,7 @@ const Plan = {
     const t=new Date(d+'T23:59:59').getTime();
     return Math.ceil((t-Date.now())/DAY);
   },
-  mastered(){ return WORDS.filter(w=>isMastered(w)).length; },
+  mastered(){ return visibleWords().filter(w=>isMastered(w)).length; },
   render(){
     const p=this.data();
     const card=document.getElementById('examCard');
@@ -1038,7 +1086,7 @@ const Plan = {
       else{
         card.style.display='';
         const done=this.mastered();
-        const total=Math.max(1,p.total||WORDS.length);
+        const total=Math.max(1,p.total||visibleWords().length);
         const remain=Math.max(0,total-done);
         const perDay=left>0?Math.ceil(remain/left):remain;
         const pct=Math.min(100,Math.round(done/total*100));
@@ -1047,7 +1095,7 @@ const Plan = {
         document.getElementById('examDays').textContent=left===0?'今天':left;
         document.getElementById('examUnit').textContent=left===0?'就是今天':'天';
         document.getElementById('examStat').innerHTML='<b>'+done+'</b> / '+total+' 词 · 还剩 <b>'+remain+'</b> 词';
-        document.getElementById('examPerDay').innerHTML=remain===0?'<span class="exam-done">计划已完成 🎉</span>':('每天需斩 <b>'+perDay+'</b> 词');
+        document.getElementById('examPerDay').innerHTML=remain===0?'<span class="exam-done">计划已完成 🎉</span>':('每天需破 <b>'+perDay+'</b> 词');
         document.getElementById('examBar').style.width=pct+'%';
         document.getElementById('examPct').textContent=pct+'%';
         document.getElementById('examNote').textContent=p.goalSynced?'每日目标已按计划自动调整':'点「按计划设定目标」自动倒推每日任务';
@@ -1057,30 +1105,30 @@ const Plan = {
     }
     const info=document.getElementById('planInfo');
     if(info){
-      if(!p.examDate){ info.innerHTML='<p class="muted">还没有设定考试日期。设好后首页会显示倒计时，并自动算出每天要斩多少词。</p>'; }
+      if(!p.examDate){ info.innerHTML='<p class="muted">还没有设定考试日期。设好后首页会显示倒计时，并自动算出每天要破多少词。</p>'; }
       else{
         const left=this.daysLeft();
         info.innerHTML='<div class="plan-sum"><span>目标</span><b>'+escapeHtml(p.name||'考试')+'</b></div>'+
           '<div class="plan-sum"><span>日期</span><b>'+escapeHtml(p.examDate)+'</b></div>'+
           '<div class="plan-sum"><span>剩余</span><b>'+(left>=0?left+' 天':'已结束')+'</b></div>'+
-          '<div class="plan-sum"><span>总词数</span><b>'+(p.total||WORDS.length)+' 词</b></div>';
+          '<div class="plan-sum"><span>总词数</span><b>'+(p.total||visibleWords().length)+' 词</b></div>';
       }
     }
     const ed=document.getElementById('planExamDate'); if(ed && !ed.value) ed.value=p.examDate||'';
     const en=document.getElementById('planName'); if(en && !en.value) en.value=p.name||'';
-    const et=document.getElementById('planTotal'); if(et && !et.value) et.value=p.total||WORDS.length;
+    const et=document.getElementById('planTotal'); if(et && !et.value) et.value=p.total||visibleWords().length;
   },
   save(){
     const name=(document.getElementById('planName').value||'').trim().slice(0,20);
     const examDate=document.getElementById('planExamDate').value||'';
-    const total=Math.max(1,parseInt(document.getElementById('planTotal').value,10)||WORDS.length);
+    const total=Math.max(1,parseInt(document.getElementById('planTotal').value,10)||visibleWords().length);
     Object.assign(this.data(),{name,examDate,total,goalSynced:false});
     save(); this.render(); App.renderSettings();
   },
   applyGoal(){
     const p=this.data(); const left=this.daysLeft();
     if(left<0){ App.toast('考试日期已过，请重新设置'); return; }
-    const remain=Math.max(0,(p.total||WORDS.length)-this.mastered());
+    const remain=Math.max(0,(p.total||visibleWords().length)-this.mastered());
     if(!remain){ App.toast('计划已完成，不用再赶进度'); return; }
     const goal=Math.max(5,Math.min(200,Math.ceil(remain/Math.max(1,left))));
     state.settings.dailyGoal=goal; p.goalSynced=true; save();
@@ -1144,7 +1192,7 @@ const Stats = {
 
     // 掌握阶段分布
     const lv=[0,0,0,0,0,0,0,0];
-    WORDS.forEach(w=>{ const p=getProg(w); lv[p&&p.level!=null?Math.min(7,p.level):0]++; });
+    visibleWords().forEach(w=>{ const p=getProg(w); lv[p&&p.level!=null?Math.min(7,p.level):0]++; });
     const lvMax=Math.max(1,...lv);
     const lvBars=lv.map((v,i)=>'<div class="st-lv-row"><span>'+LEVEL_NAMES[i]+'</span><div class="st-lv-track"><div style="width:'+Math.round(v/lvMax*100)+'%"></div></div><b>'+v+'</b></div>').join('');
 
@@ -1403,10 +1451,17 @@ const Radio = {
 
 /* ==================== App 控制器 ==================== */
 const App = {
-  toast(msg){
+  toast(msg, action){
     const t=document.getElementById('toast'); if(!t) return;
-    t.textContent=msg; t.classList.add('show');
-    clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2200);
+    t.innerHTML='<span>'+escapeHtml(msg)+'</span>';
+    if(action && action.label){
+      const b=document.createElement('button');
+      b.className='toast-act'; b.textContent=action.label;
+      b.onclick=e=>{ e.stopPropagation(); t.classList.remove('show'); try{action.fn();}catch(_){} };
+      t.appendChild(b);
+    }
+    t.classList.add('show');
+    clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'), action?4200:2200);
   },
   coins(){ return state.coins||0; },
   updateChrome(){
@@ -1422,13 +1477,14 @@ const App = {
     if(Radio.playing && page!=='radio') Radio.pause();
     document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
     el.classList.add('active');
-    const tabMap={home:'home',study:'home',quiz:'home',review:'review',shelf:'shelf',book:'shelf',mine:'shelf',
+    const tabMap={home:'home',study:'home',quiz:'home',review:'review',shelf:'shelf',book:'shelf',mine:'shelf',unit:'shelf',
       profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home',stats:'profile',radio:'home'};
     const cur=tabMap[page]||'';
     document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('active', b.dataset.page===cur));
     if(page==='home') this.renderHome();
     if(page==='review') this.renderReview();
     if(page==='shelf') this.renderShelf();
+    if(page==='unit') this.renderUnitList();
     if(page==='profile') this.renderProfile();
     if(page==='book') this.renderBook();
     if(page==='wrong') this.renderWrong();
@@ -1489,7 +1545,7 @@ const App = {
     document.getElementById('helloDate').textContent=this.dateLabel();
     document.getElementById('heroTitle').textContent = learned>=goal
       ? '今天的目标完成了，真稳 🎉'
-      : (learned>0 ? '还剩 '+left+' 个词，继续' : '今天，斩下 '+left+' 个单词');
+      : (learned>0 ? '还剩 '+left+' 个词，继续' : '今天，破下 '+left+' 个单词');
     document.getElementById('planNew').textContent=left;
     document.getElementById('planDue').textContent=due;
     document.getElementById('ringNum').textContent=learned;
@@ -1498,7 +1554,7 @@ const App = {
     const sb=document.getElementById('startBtn');
     if(sb){ const sp=sb.querySelector('span'); if(sp) sp.textContent = learned>=goal?'再学一组':'开始学习'; }
     document.getElementById('qDue').textContent=due+' 词待复习';
-    document.getElementById('qBook').textContent=WORDS.length+' 词';
+    document.getElementById('qBook').textContent=visibleWords().length+' 词';
     const sub=document.getElementById('brandSub');
     if(sub) sub.textContent='读写教程2 · '+aw.length+' 词';
     this.renderCalendar();
@@ -1654,7 +1710,7 @@ const App = {
   stamp(){
     const card=document.getElementById('wordCard'); if(!card) return;
     const el=document.createElement('div');
-    el.className='chop'; el.textContent='斩';
+    el.className='chop'; el.textContent='破';
     card.appendChild(el);
     setTimeout(()=>{
       el.style.transition='opacity .3s, transform .3s';
@@ -1676,7 +1732,7 @@ const App = {
         : '';
     };
     box.innerHTML=
-      '<div class="ans-verdict '+(ok?'ok':'no')+'">'+(ok?'✓ 斩！':'✗ 再记一次')+'</div>'+
+      '<div class="ans-verdict '+(ok?'ok':'no')+'">'+(ok?'✓ 破！':'✗ 再记一次')+'</div>'+
       '<div class="ans-card">'+
         '<div class="ans-word"><b>'+escapeHtml(w.word)+'</b>'+
           '<span>'+escapeHtml(w.phonetic||'')+'</span>'+
@@ -1707,7 +1763,7 @@ const App = {
     const acc=n?Math.round(session.correct/n*100):0;
     const mins=Math.max(1,Math.round((Date.now()-(session.startTs||Date.now()))/60000));
     document.getElementById('doneBadge').textContent = acc>=90?'🏆':acc>=70?'🎉':'💪';
-    document.getElementById('doneTitle').textContent = acc>=90?'太强了，几乎全斩':acc>=70?'这组学得不错':'继续加油，明天再来';
+    document.getElementById('doneTitle').textContent = acc>=90?'太强了，几乎全破':acc>=70?'这组学得不错':'继续加油，明天再来';
     document.getElementById('doneCount').textContent=session.correct;
     document.getElementById('doneAcc').textContent=acc+'%';
     document.getElementById('doneTime').textContent=mins+'′';
@@ -1803,6 +1859,20 @@ const App = {
     document.getElementById('fcStar').textContent=p.starred?'★':'☆';
     this.toast(p.starred?'已加入收藏 ⭐':'已取消收藏');
   },
+  // 蓝色卡片上的「破」：直接从词库移除，可撤销
+  breakCurrent(){
+    const w=session.current; if(!w) return;
+    const word=w.word;
+    const idx=session.idx;
+    breakWord(word);
+    // 从当前队列里也移除，卡片自然前进
+    session.queue=session.queue.filter(x=>x.word!==word);
+    if(idx>=session.queue.length) session.idx=0;
+    else session.idx=idx;
+    session.total=session.queue.length;
+    if(session.queue.length){ this.showCard(); }
+    else{ document.getElementById('doneWrap').classList.add('show'); }
+  },
 
   /* ---------- 复习 ---------- */
   renderReview(){
@@ -1834,27 +1904,27 @@ const App = {
     const mastered=aw.filter(w=>isMastered(w)).length;
     const pct=aw.length?Math.round(mastered/aw.length*100):0;
     const meta=document.getElementById('shelfMeta');
-    if(meta) meta.textContent=WORDS.length+' 词 · '+UNIT_NAMES.length+' 个单元';
+    if(meta) meta.textContent=visibleWords().length+' 词 · '+UNIT_NAMES.length+' 个单元';
     const bar=document.getElementById('shelfBar'); if(bar) bar.style.width=pct+'%';
-    const p1=document.getElementById('shelfPct'); if(p1) p1.textContent='已斩 '+pct+'%';
+    const p1=document.getElementById('shelfPct'); if(p1) p1.textContent='已破 '+pct+'%';
     const p2=document.getElementById('shelfLeft'); if(p2) p2.textContent='剩余 '+(aw.length-mastered)+' 词';
     const box=document.getElementById('unitList');
     if(box){
       box.innerHTML=UNIT_NAMES.map((u,i)=>{
-        const list=WORDS.filter(w=>w.unit===u);
+        const list=visibleWords().filter(w=>w.unit===u);
         const m=list.filter(w=>isMastered(w)).length;
         const on=state.settings.units.indexOf(u)>=0;
         const up=list.length?Math.round(m/list.length*100):0;
         const open=this.openUnit===u;
         return '<div class="unit-row'+(on?'':' off')+(open?' open':'')+'">'+
-          '<div class="unit-head" onclick="App.toggleUnit(\''+escapeHtml(u)+'\')">'+
+          '<div class="unit-head" onclick="App.openUnitList(\''+escapeHtml(u)+'\')">'+
             '<div class="unit-badge">U'+(i+1)+'</div>'+
             '<div class="unit-main">'+
               '<div class="unit-name">'+escapeHtml(u)+'</div>'+
-              '<div class="unit-sub">'+list.length+' 词 · 已斩 '+m+'</div>'+
+              '<div class="unit-sub">'+list.length+' 词 · 已破 '+m+' · 点开看全部单词</div>'+
               '<div class="unit-prog"><div style="width:'+up+'%"></div></div>'+
             '</div>'+
-            '<span class="unit-chev">'+(open?'▾':'▸')+'</span>'+
+            '<span class="unit-chev" onclick="event.stopPropagation();App.toggleUnit(\''+escapeHtml(u)+'\')">'+(open?'▾':'▸')+'</span>'+
             '<div class="switch'+(on?' on':'')+'" onclick="event.stopPropagation();App.setUnit(\''+escapeHtml(u)+'\','+(!on)+')"></div>'+
           '</div>'+
           (open
@@ -1878,6 +1948,90 @@ const App = {
     const mc=document.getElementById('shelfMyCount');
     if(mc) mc.textContent=((typeof MyVocab!=='undefined'&&MyVocab.words)?MyVocab.words.length:0)+' 词';
   },
+  /* ---------- 词书：整本书 / 每个单元的词表页 ---------- */
+  unitKey: '',
+  openUnitList(key){
+    const k=key||'ALL';
+    this.unitKey=k;
+    this.go('unit');
+  },
+  restoreWord(word){ restoreWord(word); },
+  breakIt(word){ breakWord(word); },
+  unitBack(){
+    if(this.unitKey && this.unitKey!=='ALL') this.openUnitList('ALL');
+    else this.go('shelf');
+  },
+  toggleSimplify(){
+    state.settings.simplify=!state.settings.simplify;
+    save(); this.renderUnitList();
+    this.toast(state.settings.simplify?'已开启简化释义':'已显示完整释义');
+  },
+  unitStar(word){
+    const p=ensureProg(word); p.starred=!p.starred; save();
+    const b=document.querySelector('#unitWordGrid .uw-card[data-word="'+CSS.escape(word)+'"] .uw-star');
+    if(b){ b.textContent=p.starred?'★':'☆'; b.classList.toggle('on',!!p.starred); }
+    this.toast(p.starred?'已收藏到生词本 ⭐':'已从生词本取消');
+  },
+  shortMeaning(w){
+    const full=String(w.meaning||'');
+    if(!state.settings.simplify) return full;
+    const first=full.split(/[；;]/)[0].trim();
+    return first||full;
+  },
+  renderUnitList(){
+    const box=document.getElementById('unitWordGrid'); if(!box) return;
+    const key=this.unitKey||'ALL';
+    const list=key==='ALL' ? visibleWords() : visibleWords().filter(w=>w.unit===key);
+    const title=document.getElementById('unitListTitle');
+    const sub=document.getElementById('unitListSub');
+    if(title) title.textContent=key==='ALL'?'读写教程2':String(key).replace(UNIT_PREFIX+' ','');
+    if(sub) sub.textContent=list.length+' 词 · 上方图片辅助记忆，下方「详」看完整词条';
+    const cnt=document.getElementById('unitListCount'); if(cnt) cnt.textContent=list.length+' 词';
+    const sw=document.getElementById('ulSimplifySwitch'); if(sw) sw.classList.toggle('on',!!state.settings.simplify);
+
+    box.innerHTML=list.map(w=>{
+      const d=Dict.get(w.word);
+      const pic=d&&d.pic;
+      const p=getProg(w);
+      const mean=this.shortMeaning(w);
+      return '<article class="uw-card" data-word="'+escapeHtml(w.word)+'">'+
+        '<div class="uw-pic">'+
+          (pic?'<img src="'+escapeHtml(pic)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+              :'<div class="uw-ph"><span>'+escapeHtml((w.word||'W').charAt(0).toUpperCase())+'</span></div>')+
+          '<span class="uw-badge">'+(key==='ALL'?escapeHtml(String(w.unit||'').replace(UNIT_PREFIX+' Unit ','U')):escapeHtml(String(key).replace(UNIT_PREFIX+' Unit ','U')))+'</span>'+
+        '</div>'+
+        '<div class="uw-body">'+
+          '<div class="uw-row"><b class="uw-word">'+escapeHtml(w.word)+'</b>'+
+            '<button class="uw-speak" onclick="event.stopPropagation();speak(\''+escapeHtml(w.word)+'\')" aria-label="发音">🔊</button></div>'+
+          '<div class="uw-phon">'+escapeHtml(w.phonetic||'')+'</div>'+
+          '<div class="uw-mean">'+escapeHtml(mean)+'</div>'+
+          (state.settings.simplify?(w.definition?'<div class="uw-def">'+escapeHtml(w.definition)+'</div>':''):'')+
+          '<div class="uw-acts">'+
+            '<button class="uw-act uw-star'+(p&&p.starred?' on':'')+'" onclick="App.unitStar(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+' 收藏</button>'+
+            '<button class="uw-act uw-break" onclick="breakWord(\''+escapeHtml(w.word)+'\')">破</button>'+
+            '<button class="uw-act uw-detail" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">详</button>'+
+          '</div>'+
+        '</div>'+
+      '</article>';
+    }).join('');
+    // 静默补齐缺失配图：所有入口共用同一份 Dict 缓存
+    list.forEach(w=>{ if(!(Dict.get(w.word)||{}).pic) Dict.fetch(w.word, ()=>{}); });
+  },
+  studyUnitList(){
+    const key=this.unitKey||'ALL';
+    const list=key==='ALL'?activeWords():visibleWords().filter(w=>w.unit===key&&state.settings.units.includes(w.unit));
+    if(!list.length){ this.toast('这一组没有可学的词'); return; }
+    const due=shuffle(list.filter(w=>{const p=getProg(w);return p&&p.seen>0&&p.due<=Date.now()&&!isMastered(w);})).slice(0,10);
+    const nw=shuffle(list.filter(w=>!getProg(w))).slice(0,Math.max(5,state.settings.dailyGoal-due.length));
+    const queue=shuffle(due.concat(nw));
+    if(!queue.length){ this.toast('这一组的词都学过了'); return; }
+    this.startQueue(queue);
+  },
+  startQueue(queue){
+    session={queue:queue, idx:0, correct:0, wrong:0, isReview:false, startTs:Date.now(), answered:false, coins:0};
+    document.getElementById('doneWrap').classList.remove('show');
+    this.bindSwipe(); this.go('study'); this.showCard();
+  },
   openUnit: '',
   toggleUnit(u){
     this.openUnit = this.openUnit===u ? '' : u;
@@ -1885,7 +2039,7 @@ const App = {
   },
   // 只学某个单元：临时把学习范围收窄到这个单元
   studyUnit(u){
-    const list=WORDS.filter(w=>w.unit===u);
+    const list=visibleWords().filter(w=>w.unit===u);
     if(!list.length){ this.toast('这个单元没有单词'); return; }
     const due=shuffle(list.filter(w=>{const p=getProg(w);return p&&p.seen>0&&p.due<=Date.now()&&!isMastered(w);})).slice(0,10);
     const nw=shuffle(list.filter(w=>!getProg(w))).slice(0,Math.max(5,state.settings.dailyGoal-due.length));
@@ -1898,7 +2052,7 @@ const App = {
     this.showCard();
   },
   quizUnit(u){
-    const list=WORDS.filter(w=>w.unit===u);
+    const list=visibleWords().filter(w=>w.unit===u);
     if(list.length<4){ this.toast('这个单元单词不足 4 个'); return; }
     this.go('quiz');
     this.startQuiz('en2cn', sample(list, Math.min(10,list.length)));
@@ -1979,7 +2133,7 @@ const App = {
     const kw=(document.getElementById('searchInput').value||'').toLowerCase().trim();
     const filter=document.getElementById('bookFilter').value;
     const unit=document.getElementById('bookUnit').value;
-    let list=WORDS.filter(w=>{
+    let list=visibleWords().filter(w=>{
       if(unit!=='all'&&w.unit!==unit)return false;
       if(kw && !(w.word.toLowerCase().includes(kw)||String(w.meaning).toLowerCase().includes(kw)||String(w.definition||'').toLowerCase().includes(kw)))return false;
       const p=getProg(w.word);
@@ -2063,12 +2217,12 @@ const App = {
     state.coins=(state.coins||0)+n*3;
     state.stats.chopCount=(state.stats.chopCount||0)+n;
     save(); this.updateChrome(); this.renderBook();
-    this.toast('斩了 '+n+' 词 · 🪙 +'+(n*3));
+    this.toast('破了 '+n+' 词 · 🪙 +'+(n*3));
     Badge.check();
   },
   batchQuiz(){
     if(!bookSelected.size){ this.toast('先选几个单词'); return; }
-    const list=WORDS.filter(w=>bookSelected.has(w.word));
+    const list=visibleWords().filter(w=>bookSelected.has(w.word));
     if(list.length<4){ this.toast('至少选 4 个单词'); return; }
     this.startQuiz('en2cn',list);
   },
@@ -2083,11 +2237,11 @@ const App = {
     });
     const blob=new Blob(['\ufeff'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'});
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download='书词斩单词表_'+(label||todayStr())+'.csv'; a.click();
+    a.download='书词破单词表_'+(label||todayStr())+'.csv'; a.click();
     this.toast('已导出 '+list.length+' 词，可直接导入 Anki');
   },
   batchExport(){
-    const list=WORDS.filter(w=>bookSelected.has(w.word));
+    const list=visibleWords().filter(w=>bookSelected.has(w.word));
     this.exportCsv(list,'已选'+list.length+'词');
   },
 
@@ -2102,7 +2256,7 @@ const App = {
     return streak;
   },
 
-  /* ---------- 错题本 / 已斩词 ---------- */
+  /* ---------- 错题本 / 已攻词 ---------- */
   wrongTab: 'wrong',
   // 错题：答错过且还没掌握的词
   wrongWords(){
@@ -2121,37 +2275,45 @@ const App = {
   },
   renderWrong(){
     const wrong=this.wrongWords(), chopped=this.choppedWords();
+    const broken=Object.keys(state.broken||{}).map(k=>WORDS.find(w=>wkey(w)===k)).filter(Boolean);
     const n=document.getElementById('wrongCount'); if(n) n.textContent=wrong.length;
     const tw=document.getElementById('tabWrongN'); if(tw) tw.textContent=wrong.length;
     const tc=document.getElementById('tabChopN'); if(tc) tc.textContent=chopped.length;
+    const tb=document.getElementById('tabBrokenN'); if(tb) tb.textContent=broken.length;
     const qw=document.getElementById('qWrong'); if(qw) qw.textContent=wrong.length+' 词';
     const mw=document.getElementById('miWrong'); if(mw) mw.textContent=wrong.length?('还有 '+wrong.length+' 个词没攻克'):'答错的词集中再练';
 
-    const list=this.wrongTab==='wrong'?wrong:chopped;
+    const tab=this.wrongTab||'wrong';
+    const list=tab==='wrong'?wrong:(tab==='broken'?broken:chopped);
     const tt=document.getElementById('wrongTitle');
     const ts=document.getElementById('wrongSub');
-    if(tt) tt.textContent = this.wrongTab==='wrong' ? '错题本' : '已斩的词';
-    if(ts) ts.textContent = this.wrongTab==='wrong' ? '答错过的词都在这里，可以专门再练一遍' : '这些词已掌握，不会再出现在学习队列里';
+    if(tt) tt.textContent = tab==='wrong' ? '错题本' : (tab==='broken'?'已破的词':'已掌握的词');
+    if(ts) ts.textContent = tab==='wrong' ? '答错过的词都在这里，可以专门再练一遍'
+      : (tab==='broken'?'这些词被你「破」掉了，已从词库移除':'这些词已掌握，不会再出现在学习队列里');
     const tip=document.getElementById('wrongTip');
     if(tip){
-      tip.innerHTML = this.wrongTab==='wrong'
+      tip.innerHTML = tab==='wrong'
         ? '这些词你答错过。连续答对会把它们移出错题本；点「错题特训」可以只练它们。'
-        : '已斩的词不会再出现在学习队列里。如果想重新学，点右侧的「复活」。';
+        : (tab==='broken'?'点右侧「恢复」即可把词放回词库。':'已掌握的词不会再出现在学习队列里。如果想重新学，点右侧的「复活」。');
     }
     const box=document.getElementById('wrongList'); if(!box) return;
     if(!list.length){
       box.innerHTML='<div class="card wrong-empty">'+
-        (this.wrongTab==='wrong'
+        (tab==='wrong'
           ? '<div class="we-emoji">🎉</div><b>错题本是空的</b><span>答错的词会自动收进这里</span>'
-          : '<div class="we-emoji">⚔️</div><b>还没有斩掉任何词</b><span>去学习页斩几个试试</span>')+
+          : (tab==='broken'
+            ? '<div class="we-emoji">💥</div><b>还没有破掉任何词</b><span>在卡片或词表里点「破」即可移除</span>'
+            : '<div class="we-emoji">⚔️</div><b>还没有掌握的词</b><span>学习答对后会收进这里</span>'))+
         '</div>';
       return;
     }
     box.innerHTML=list.slice(0,200).map(w=>{
-      const p=getProg(w);
-      const right=this.wrongTab==='wrong'
+      const p=getProg(w)||{};
+      const right=tab==='wrong'
         ? '<span class="wi-wrong">错 '+(p.wrong||0)+' 次</span>'
-        : '<button class="wi-revive" onclick="event.stopPropagation();App.reviveWord(\''+escapeHtml(w.word)+'\')">复活</button>';
+        : (tab==='broken'
+          ? '<button class="wi-revive" onclick="event.stopPropagation();App.restoreWord(\''+escapeHtml(w.word)+'\')">恢复</button>'
+          : '<button class="wi-revive" onclick="event.stopPropagation();App.reviveWord(\''+escapeHtml(w.word)+'\')">复活</button>');
       return '<div class="word-item" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">'+
         '<span class="wi-star '+(p&&p.starred?'on':'')+'" onclick="event.stopPropagation();App.starWord(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+'</span>'+
         '<div class="wi-main"><div class="wi-word">'+escapeHtml(w.word)+'<span class="wi-phonetic">'+escapeHtml(w.phonetic||'')+'</span></div><div class="wi-meaning">'+escapeHtml(w.meaning||'')+'</div></div>'+
@@ -2160,7 +2322,7 @@ const App = {
       '</div>';
     }).join('');
   },
-  // 复活：把已斩的词放回学习队列
+  // 复活：把已破的词放回学习队列
   reviveWord(word){
     const p=ensureProg(word);
     p.level=3; p.due=Date.now(); p.wrong=(p.wrong||0)+1;
@@ -2481,7 +2643,7 @@ const App = {
   exportData(){
     const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download='书词斩学习数据_'+todayStr()+'.json'; a.click();
+    a.download='书词破学习数据_'+todayStr()+'.json'; a.click();
     this.toast('学习数据已导出');
   },
   importData(input){
@@ -2490,7 +2652,7 @@ const App = {
     reader.onload=()=>{
       let d;
       try{ d=JSON.parse(String(reader.result)); }catch(e){ this.toast('文件不是有效的 JSON'); input.value=''; return; }
-      if(!d || (!d.prog && !d.history)){ this.toast('这不是书词斩的学习数据'); input.value=''; return; }
+      if(!d || (!d.prog && !d.history)){ this.toast('这不是书词破的学习数据'); input.value=''; return; }
       const np=Object.keys(d.prog||{}).length, nh=Object.keys(d.history||{}).length;
       if(!confirm('将导入 '+np+' 个单词进度、'+nh+' 天学习记录，与现有数据合并（取较新/较大值）。继续吗？')){ input.value=''; return; }
       const pick=(a,b)=>Math.max(a||0,b||0);
@@ -2865,7 +3027,7 @@ const Content = {
   exportJson(){
     const blob=new Blob([document.getElementById('contentJson').value],{type:'application/json'});
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download='书词斩词库_'+todayStr()+'.json'; a.click();
+    a.download='书词破词库_'+todayStr()+'.json'; a.click();
     App.toast('词库已导出');
   },
 
@@ -3118,7 +3280,7 @@ const MyVocab = {
   exportMy(){
     const blob=new Blob([JSON.stringify({words:this.words},null,2)],{type:'application/json'});
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download='书词斩_我的词库_'+todayStr()+'.json'; a.click();
+    a.download='书词破_我的词库_'+todayStr()+'.json'; a.click();
     App.toast('我的词库已导出');
   },
 
@@ -3180,14 +3342,14 @@ const InstallGuide = {
     const addSteps = ios
       ? ['点底部中间的「分享」按钮（方框 + 向上箭头）',
          '在列表里向下滑，点「添加到主屏幕」',
-         '右上角点「添加」，回到桌面就能看到「书词斩」']
+         '右上角点「添加」，回到桌面就能看到「书词破」']
       : ['点浏览器底部中间或右上角的菜单按钮（≡ 或 ⋮）',
          '在菜单里点「添加到桌面」，部分版本叫「添加到主屏幕」「安装应用」',
-         '给快捷方式起名「书词斩」，点确定',
+         '给快捷方式起名「书词破」，点确定',
          '回到桌面就能看到图标，点开是全屏的，和 App 一样'];
 
     const hl = br || (ios ? 'safari' : 'chrome');
-    const tip = '装好之后再打开一次，桌面图标会显示成金色斩碎的 book 图案。';
+    const tip = '装好之后再打开一次，桌面图标会显示成金色烟花炸开的 book 图案。';
 
     if(shell){
       return {env:'shell', name:shell, hl:'',
@@ -3220,7 +3382,7 @@ const InstallGuide = {
     if(titleEl) titleEl.textContent=/iphone|ipad|ipod/i.test(navigator.userAgent)?'📲 添加到主屏幕':'📲 添加到桌面';
     let n=0;
     const list=arr=>'<ol class="guide-steps">'+arr.map(s=>{n++;return '<li><span>'+n+'</span>'+escapeHtml(s)+'</li>';}).join('')+'</ol>';
-    let html='<p class="muted">检测到你正在使用 <b>'+escapeHtml(g.name)+'</b>，按下面步骤就能把「书词斩」放到桌面，像 App 一样全屏打开：</p>';
+    let html='<p class="muted">检测到你正在使用 <b>'+escapeHtml(g.name)+'</b>，按下面步骤就能把「书词破」放到桌面，像 App 一样全屏打开：</p>';
     if(g.warn) html+='<div class="guide-warn">⚠️ '+escapeHtml(g.warn)+'</div>';
     if(g.env==='shell'){
       html+='<div class="guide-stage">第一步 · 换成系统浏览器</div>'+list(g.s1)+
