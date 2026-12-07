@@ -36,6 +36,7 @@
       <button class="pill coin-pill" onclick="App.go('profile')" title="斩币">
         <span class="coin">🪙</span><b id="topCoins">0</b>
       </button>
+      <button class="icon-btn" id="themeToggle" onclick="App.cycleTheme()" title="切换日间/夜间">🌗</button>
       <button class="icon-btn" id="soundToggle" onclick="App.toggleSound()" title="开关发音">🔊</button>
     </div>
   </header>
@@ -528,6 +529,14 @@
             <button data-tts-mode="auto" onclick="App.setTtsMode('auto')">自动</button>
             <button data-tts-mode="online" onclick="App.setTtsMode('online')">在线</button>
             <button data-tts-mode="local" onclick="App.setTtsMode('local')">本地</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div><b>外观</b><p class="muted">夜间模式护眼，可跟随系统自动切换</p></div>
+          <div class="tts-modes">
+            <button data-theme-mode="auto" onclick="App.setTheme('auto')">跟随</button>
+            <button data-theme-mode="light" onclick="App.setTheme('light')">日间</button>
+            <button data-theme-mode="dark" onclick="App.setTheme('dark')">夜间</button>
           </div>
         </div>
         <div class="setting-row">

@@ -18,7 +18,7 @@ const QUIZ_NAMES = {
 };
 
 const defaultState = () => ({
-  settings: { dailyGoal: 20, rate: 0.9, sound: true, ttsMode: 'auto', units: UNIT_NAMES.slice(), remindOn: false, remindAt: '20:00' },
+  settings: { dailyGoal: 20, rate: 0.9, sound: true, ttsMode: 'auto', units: UNIT_NAMES.slice(), remindOn: false, remindAt: '20:00', dark: false },
   coins: 0,
   // word -> {level, due, seen, correct, wrong, starred, last}
   prog: {},
@@ -965,6 +965,31 @@ const App = {
     document.getElementById('soundToggle').classList.toggle('off',!state.settings.sound);
     this.toast(state.settings.sound?'🔊 发音已开启':'🔇 发音已关闭');
   },
+  // 夜间模式：跟随系统 / 开 / 关 三态
+  applyTheme(){
+    const mode=state.settings.theme||'auto';
+    let dark=false;
+    if(mode==='dark') dark=true;
+    else if(mode==='light') dark=false;
+    else dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.classList.toggle('dark',dark);
+    const meta=document.querySelector('meta[name="theme-color"]');
+    if(meta) meta.setAttribute('content',dark?'#0E1420':'#3D7EFF');
+    const b=document.getElementById('themeToggle');
+    if(b) b.textContent = mode==='dark'?'🌙':(mode==='light'?'☀️':'🌗');
+    return dark;
+  },
+  cycleTheme(){
+    const order=['auto','light','dark'];
+    const cur=state.settings.theme||'auto';
+    const next=order[(order.indexOf(cur)+1)%order.length];
+    this.setTheme(next);
+  },
+  setTheme(mode){
+    state.settings.theme=mode; save();
+    this.applyTheme(); this.renderSettings();
+    this.toast(mode==='dark'?'🌙 夜间模式':(mode==='light'?'☀️ 日间模式':'🌗 跟随系统'));
+  },
   dateLabel(){
     const d=new Date(), w=['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
     return (d.getMonth()+1)+'月'+d.getDate()+'日 '+w;
@@ -1797,6 +1822,7 @@ const App = {
     document.getElementById('rateValue').textContent=Number(state.settings.rate).toFixed(1);
     document.querySelectorAll('[data-tts-mode]').forEach(b=>b.classList.toggle('active',b.dataset.ttsMode===(state.settings.ttsMode||'auto')));
     const st=document.getElementById('soundToggle'); if(st) st.classList.toggle('off',!state.settings.sound);
+    document.querySelectorAll('[data-theme-mode]').forEach(b=>b.classList.toggle('active',b.dataset.themeMode===(state.settings.theme||'auto')));
     Remind.render();
     document.getElementById('unitChecks').innerHTML=UNIT_NAMES.map(u=>
       '<label class="unit-check"><input type="checkbox" value="'+u+'" '+(state.settings.units.indexOf(u)>=0?'checked':'')+' onchange="App.setUnit(\''+u+'\',this.checked)">'+u+'</label>').join('');
@@ -2604,6 +2630,14 @@ document.addEventListener('keydown',e=>{
 
 /* ==================== 初始化 ==================== */
 Dict.load();
+App.applyTheme();
+if(window.matchMedia){
+  try{
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{
+      if((state.settings.theme||'auto')==='auto') App.applyTheme();
+    });
+  }catch(e){}
+}
 App.renderHome();
 App.renderSettings();
 Sync.init();
