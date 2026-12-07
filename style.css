@@ -1356,3 +1356,28 @@ html.dark .slot.filled{border-color:var(--blue);background:var(--blue-l);color:v
 html.dark .slot.right{border-color:#22C55E;background:#14301F;color:#4ADE80;}
 html.dark .slot.bad{border-color:#FF4D4F;background:#3A1B1E;color:#FCA5A5;}
 html.dark .tile{background:#232D40;color:var(--ink);box-shadow:0 2px 0 #111827, 0 3px 8px rgba(0,0,0,.3);}
+
+/* ==================== 词书页 · 单元展开 ==================== */
+.unit-row{flex-direction:column;align-items:stretch;cursor:default;}
+.unit-head{display:flex;align-items:center;gap:12px;cursor:pointer;width:100%;}
+.unit-chev{font-size:13px;color:var(--muted);flex:0 0 auto;width:14px;text-align:center;transition:transform .15s;}
+.unit-row.open{background:var(--blue-l);}
+.unit-body{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);}
+.unit-chips{display:flex;flex-wrap:wrap;gap:6px;max-height:210px;overflow-y:auto;padding-right:2px;}
+.u-chip{
+  border:none;border-radius:9px;padding:5px 10px;font-size:12.5px;font-weight:600;
+  background:#F4F7FB;color:var(--ink2);cursor:pointer;transition:transform .08s;
+}
+.u-chip:active{transform:scale(.96);}
+.u-chip.learning{background:var(--blue-l);color:var(--blue-d);}
+.u-chip.mastered{background:var(--green-l);color:#0E8A52;}
+.u-chip.new{background:#F4F7FB;color:var(--muted);}
+.unit-actions{display:flex;gap:8px;margin-top:12px;}
+.unit-actions .btn{flex:1;justify-content:center;}
+html.dark .unit-row.open{background:#1E293B;}
+html.dark .unit-body{border-top-color:#2C384C;}
+html.dark .u-chip{background:#232D40;color:#B9C4D6;}
+html.dark .u-chip.learning{background:var(--blue-l);color:var(--blue-d);}
+html.dark .u-chip.mastered{background:#14301F;color:#4ADE80;}
+html.dark .u-chip.new{background:#232D40;color:#8C98AC;}
+html.dark .unit-chev{color:#8C98AC;}

@@ -1453,19 +1453,63 @@ const App = {
         const m=list.filter(w=>isMastered(w)).length;
         const on=state.settings.units.indexOf(u)>=0;
         const up=list.length?Math.round(m/list.length*100):0;
-        return '<div class="unit-row'+(on?'':' off')+'" onclick="App.setUnit(\''+u+'\','+(!on)+')">'+
-          '<div class="unit-badge">U'+(i+1)+'</div>'+
-          '<div class="unit-main">'+
-            '<div class="unit-name">'+escapeHtml(u)+'</div>'+
-            '<div class="unit-sub">'+list.length+' 词 · 已斩 '+m+'</div>'+
-            '<div class="unit-prog"><div style="width:'+up+'%"></div></div>'+
+        const open=this.openUnit===u;
+        return '<div class="unit-row'+(on?'':' off')+(open?' open':'')+'">'+
+          '<div class="unit-head" onclick="App.toggleUnit(\''+escapeHtml(u)+'\')">'+
+            '<div class="unit-badge">U'+(i+1)+'</div>'+
+            '<div class="unit-main">'+
+              '<div class="unit-name">'+escapeHtml(u)+'</div>'+
+              '<div class="unit-sub">'+list.length+' 词 · 已斩 '+m+'</div>'+
+              '<div class="unit-prog"><div style="width:'+up+'%"></div></div>'+
+            '</div>'+
+            '<span class="unit-chev">'+(open?'▾':'▸')+'</span>'+
+            '<div class="switch'+(on?' on':'')+'" onclick="event.stopPropagation();App.setUnit(\''+escapeHtml(u)+'\','+(!on)+')"></div>'+
           '</div>'+
-          '<div class="switch'+(on?' on':'')+'"></div>'+
+          (open
+            ? '<div class="unit-body">'+
+                '<div class="unit-chips">'+
+                  list.map(w=>{
+                    const p=getProg(w);
+                    const st=isMastered(w)?'mastered':(p&&p.seen>0?'learning':'new');
+                    return '<button class="u-chip '+st+'" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">'+escapeHtml(w.word)+'</button>';
+                  }).join('')+
+                '</div>'+
+                '<div class="unit-actions">'+
+                  '<button class="btn btn-ghost btn-sm" onclick="App.studyUnit(\''+escapeHtml(u)+'\')">只学这个单元</button>'+
+                  '<button class="btn btn-ghost btn-sm" onclick="App.quizUnit(\''+escapeHtml(u)+'\')">测这个单元</button>'+
+                '</div>'+
+              '</div>'
+            : '')+
         '</div>';
       }).join('');
     }
     const mc=document.getElementById('shelfMyCount');
     if(mc) mc.textContent=((typeof MyVocab!=='undefined'&&MyVocab.words)?MyVocab.words.length:0)+' 词';
+  },
+  openUnit: '',
+  toggleUnit(u){
+    this.openUnit = this.openUnit===u ? '' : u;
+    this.renderShelf();
+  },
+  // 只学某个单元：临时把学习范围收窄到这个单元
+  studyUnit(u){
+    const list=WORDS.filter(w=>w.unit===u);
+    if(!list.length){ this.toast('这个单元没有单词'); return; }
+    const due=shuffle(list.filter(w=>{const p=getProg(w);return p&&p.seen>0&&p.due<=Date.now()&&!isMastered(w);})).slice(0,10);
+    const nw=shuffle(list.filter(w=>!getProg(w))).slice(0,Math.max(5,state.settings.dailyGoal-due.length));
+    const queue=shuffle(due.concat(nw));
+    if(!queue.length){ this.toast('这个单元的词都学过了'); return; }
+    session={queue:queue, idx:0, correct:0, wrong:0, isReview:false, startTs:Date.now(), answered:false, coins:0};
+    document.getElementById('doneWrap').classList.remove('show');
+    this.bindSwipe();
+    this.go('study');
+    this.showCard();
+  },
+  quizUnit(u){
+    const list=WORDS.filter(w=>w.unit===u);
+    if(list.length<4){ this.toast('这个单元单词不足 4 个'); return; }
+    this.go('quiz');
+    this.startQuiz('en2cn', sample(list, Math.min(10,list.length)));
   },
 
   /* ---------- 我的 ---------- */
