@@ -708,6 +708,99 @@ const Remind = {
   }
 };
 
+/* ==================== 拼写题：字母键盘（百词斩式点选填词） ==================== */
+const Spell = {
+  mode: 'tiles',   // tiles | keyboard
+  picked: [],      // [{c, i}]
+  len: 0,
+  reset(len){
+    this.picked=[]; this.len=len;
+    this.mode = (typeof state!=='undefined' && state.settings && state.settings.spellKeyboard) ? 'keyboard' : 'tiles';
+    this.render();
+    if(this.mode==='keyboard'){
+      const i=document.getElementById('spellInput');
+      if(i){ i.style.display='block'; setTimeout(()=>i.focus(),40); }
+      const ts=document.getElementById('spellTiles'); if(ts) ts.style.display='none';
+      const st=document.getElementById('spellSlots'); if(st) st.style.display='none';
+    }
+  },
+  value(){ return this.picked.map(p=>p.c).join(''); },
+  pick(btn){
+    if(quiz.answered) return;
+    if(btn.classList.contains('used')) return;
+    if(this.picked.length>=this.len) return;
+    btn.classList.add('used');
+    this.picked.push({c:btn.dataset.c, i:btn.dataset.i});
+    this.render();
+    // 填满自动提交
+    if(this.picked.length===this.len) setTimeout(()=>App.checkSpell(),160);
+  },
+  back(){
+    if(quiz.answered || !this.picked.length) return;
+    const last=this.picked.pop();
+    const t=document.querySelector('#spellTiles .tile[data-i="'+last.i+'"]');
+    if(t) t.classList.remove('used');
+    this.render();
+  },
+  clear(){
+    if(quiz.answered) return;
+    this.picked=[];
+    document.querySelectorAll('#spellTiles .tile').forEach(t=>t.classList.remove('used'));
+    this.render();
+  },
+  useKeyboard(){
+    if(quiz.answered) return;
+    this.mode='keyboard';
+    const i=document.getElementById('spellInput');
+    if(i){ i.style.display='block'; i.value=this.value(); setTimeout(()=>i.focus(),40); }
+    const ts=document.getElementById('spellTiles'); if(ts) ts.style.display='none';
+    const st=document.getElementById('spellSlots'); if(st) st.style.display='none';
+    const tools=document.querySelector('.spell-tools');
+    if(tools) tools.innerHTML='<button class="btn btn-ghost btn-sm" onclick="Spell.useTiles()">用字母键盘</button>';
+  },
+  useTiles(){
+    if(quiz.answered) return;
+    this.mode='tiles';
+    const i=document.getElementById('spellInput'); if(i) i.style.display='none';
+    const ts=document.getElementById('spellTiles'); if(ts) ts.style.display='';
+    const st=document.getElementById('spellSlots'); if(st) st.style.display='';
+    this.clear();
+    const tools=document.querySelector('.spell-tools');
+    if(tools) tools.innerHTML=
+      '<button class="btn btn-ghost btn-sm" onclick="Spell.back()">⌫ 退格</button>'+
+      '<button class="btn btn-ghost btn-sm" onclick="Spell.clear()">清空</button>'+
+      '<button class="btn btn-ghost btn-sm" onclick="Spell.useKeyboard()">用键盘输入</button>';
+  },
+  render(){
+    const box=document.getElementById('spellSlots'); if(!box) return;
+    let html='';
+    for(let i=0;i<this.len;i++){
+      const p=this.picked[i];
+      html+='<span class="slot'+(p?' filled':'')+(i===this.picked.length?' cursor':'')+'">'+(p?escapeHtml(p.c):'')+'</span>';
+    }
+    box.innerHTML=html;
+  },
+  // 提交后：标出对错，并显示正确拼写
+  lock(ok, correct){
+    const box=document.getElementById('spellSlots');
+    if(!box) return;
+    document.querySelectorAll('#spellTiles .tile').forEach(t=>t.classList.add('disabled'));
+    const tools=document.querySelector('.spell-tools'); if(tools) tools.style.display='none';
+    box.classList.toggle('wrong',!ok);
+    if(!ok){
+      const need=correct.split('');
+      const have=this.value().toLowerCase().split('');
+      let html='';
+      for(let i=0;i<need.length;i++){
+        html+='<span class="slot filled '+(have[i]===need[i]?'right':'bad')+'">'+escapeHtml(need[i])+'</span>';
+      }
+      box.innerHTML=html;
+    }else{
+      box.classList.add('right');
+    }
+  }
+};
+
 /* ==================== 每日一词：按日期固定选一个词，全天不变 ==================== */
 const Daily = {
   word: null,
@@ -1671,9 +1764,23 @@ const App = {
       q.innerHTML=escapeHtml(String(w.meaning).split('；')[0])+'<span class="q-pos">'+escapeHtml(w.pos||'')+' · '+escapeHtml(w.phonetic||'')+'</span>';
       const letters=String(w.word).replace(/[^a-zA-Z]/g,'');
       const hint=letters? letters.charAt(0)+' '.repeat(Math.max(0,letters.length-2))+letters.charAt(letters.length-1):'';
-      opts.innerHTML='<div class="spell-hint">'+escapeHtml(hint)+'</div><input id="spellInput" class="spell-input" placeholder="输入单词后按回车" autocomplete="off" autocapitalize="off">';
+      // 字母键盘：打乱的字母块，点选填入；不想用键盘可以点「用键盘输入」
+      const tiles=shuffle(letters.split('').concat(sample('abcdefghijklmnopqrstuvwxyz'.split('').filter(c=>letters.indexOf(c)<0), Math.min(4,Math.max(2,10-letters.length)))));
+      opts.innerHTML=
+        '<div class="spell-slots" id="spellSlots"></div>'+
+        '<div class="spell-hint">'+escapeHtml(hint)+'</div>'+
+        '<div class="spell-tiles" id="spellTiles">'+
+          tiles.map((c,i)=>'<button class="tile" data-c="'+escapeHtml(c)+'" data-i="'+i+'" onclick="Spell.pick(this)">'+escapeHtml(c)+'</button>').join('')+
+        '</div>'+
+        '<div class="spell-tools">'+
+          '<button class="btn btn-ghost btn-sm" onclick="Spell.back()">⌫ 退格</button>'+
+          '<button class="btn btn-ghost btn-sm" onclick="Spell.clear()">清空</button>'+
+          '<button class="btn btn-ghost btn-sm" onclick="Spell.useKeyboard()">用键盘输入</button>'+
+        '</div>'+
+        '<input id="spellInput" class="spell-input" placeholder="输入单词后按回车" autocomplete="off" autocapitalize="off" style="display:none">';
       footer.innerHTML='<button class="btn btn-primary" onclick="App.checkSpell()">提交答案</button>';
-      setTimeout(()=>{const i=document.getElementById('spellInput'); if(i){i.focus();i.onkeydown=e=>{if(e.key==='Enter')App.checkSpell();};}},50);
+      Spell.reset(letters.length);
+      setTimeout(()=>{const i=document.getElementById('spellInput'); if(i){i.onkeydown=e=>{if(e.key==='Enter')App.checkSpell();};}},50);
       return;
     }
     if(mode==='listen'){
@@ -1764,10 +1871,12 @@ const App = {
     if(quiz.answered) return; quiz.answered=true;
     const w=quiz.current;
     const input=document.getElementById('spellInput');
-    const val=(input.value||'').trim().toLowerCase();
+    const val=Spell.mode==='tiles'
+      ? Spell.value().toLowerCase()
+      : (input&&input.value||'').trim().toLowerCase();
     const ok=val===String(w.word).toLowerCase();
-    input.style.borderColor=ok?'var(--green)':'var(--red)';
-    input.disabled=true;
+    if(input){ input.style.borderColor=ok?'var(--green)':'var(--red)'; input.disabled=true; }
+    Spell.lock(ok, String(w.word).toLowerCase());
     this.feedback(ok,w);
   },
   feedback(ok,w){
