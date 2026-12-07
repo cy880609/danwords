@@ -1663,3 +1663,10 @@ html.dark .uw-card{background:#1B2538;border-color:#2A3850;}
 html.dark .uw-star{background:#4A3A12;color:#FFD873;}
 html.dark .uw-word,html.dark .uw-mean{color:#E8EEF9;}
 html.dark .uw-phon,html.dark .uw-def{color:#9BAAC4;}
+
+/* 词表页：释义默认隐藏，开关打开后才显示 */
+.uw-hidden{
+  font-size:11px;color:var(--ink2,#8090AA);line-height:1.45;
+  min-height:34px;display:flex;align-items:center;opacity:.62;
+}
+html.dark .uw-hidden{color:#7D8CA8;}

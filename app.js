@@ -1964,7 +1964,7 @@ const App = {
   toggleSimplify(){
     state.settings.simplify=!state.settings.simplify;
     save(); this.renderUnitList();
-    this.toast(state.settings.simplify?'已开启简化释义':'已显示完整释义');
+    this.toast(state.settings.simplify?'已显示简化中文释义':'已隐藏释义');
   },
   unitStar(word){
     const p=ensureProg(word); p.starred=!p.starred; save();
@@ -1972,9 +1972,10 @@ const App = {
     if(b){ b.textContent=p.starred?'★':'☆'; b.classList.toggle('on',!!p.starred); }
     this.toast(p.starred?'已收藏到生词本 ⭐':'已从生词本取消');
   },
+  // 词表页默认隐藏释义；打开「简化中文释义」后只显示第一个义项
   shortMeaning(w){
+    if(!state.settings.simplify) return '';
     const full=String(w.meaning||'');
-    if(!state.settings.simplify) return full;
     const first=full.split(/[；;]/)[0].trim();
     return first||full;
   },
@@ -1994,6 +1995,7 @@ const App = {
       const pic=d&&d.pic;
       const p=getProg(w);
       const mean=this.shortMeaning(w);
+      const showMean=!!state.settings.simplify;
       return '<article class="uw-card" data-word="'+escapeHtml(w.word)+'">'+
         '<div class="uw-pic">'+
           (pic?'<img src="'+escapeHtml(pic)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
@@ -2004,8 +2006,9 @@ const App = {
           '<div class="uw-row"><b class="uw-word">'+escapeHtml(w.word)+'</b>'+
             '<button class="uw-speak" onclick="event.stopPropagation();speak(\''+escapeHtml(w.word)+'\')" aria-label="发音">🔊</button></div>'+
           '<div class="uw-phon">'+escapeHtml(w.phonetic||'')+'</div>'+
-          '<div class="uw-mean">'+escapeHtml(mean)+'</div>'+
-          (state.settings.simplify?(w.definition?'<div class="uw-def">'+escapeHtml(w.definition)+'</div>':''):'')+
+          (showMean
+            ? '<div class="uw-mean">'+escapeHtml(mean)+'</div>'+(w.definition?'<div class="uw-def">'+escapeHtml(w.definition)+'</div>':'')
+            : '<div class="uw-hidden">点上方开关看简化释义</div>')+
           '<div class="uw-acts">'+
             '<button class="uw-act uw-star'+(p&&p.starred?' on':'')+'" onclick="App.unitStar(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+' 收藏</button>'+
             '<button class="uw-act uw-break" onclick="breakWord(\''+escapeHtml(w.word)+'\')">破</button>'+
