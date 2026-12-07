@@ -28,13 +28,16 @@ const defaultState = () => ({
   // 已领取的成就 id -> 时间戳
   badges: {},
   // 累计统计
-  stats: { bestStreak: 0, perfectQuiz: 0, totalQuiz: 0, chopCount: 0 }
+  stats: { bestStreak: 0, perfectQuiz: 0, totalQuiz: 0, chopCount: 0 },
+  // 考试计划：{ name, examDate, total, goalSynced }
+  plan: { name: '', examDate: '', total: 0, goalSynced: false }
 });
 
 let state = load();
 let session = { queue: [], idx: 0, todayNew: 0,Reviewed:0 };
 let quiz = { active:false, mode:'', list:[], idx:0, correct:0, answered:false };
 let bookPage = 0, bookPageSize = 12;
+let bookBatch = false, bookSelected = new Set(), bookVisible = [], bookPageSlice = [];
 
 function load(){
   try{
@@ -53,6 +56,7 @@ function load(){
     s.coins = s.coins || 0;
     s.badges = s.badges || {};
     s.stats = Object.assign({ bestStreak:0, perfectQuiz:0, totalQuiz:0, chopCount:0 }, s.stats||{});
+    s.plan = Object.assign({ name:'', examDate:'', total:0, goalSynced:false }, s.plan||{});
     return s;
   }catch(e){ return defaultState(); }
 }
@@ -1013,6 +1017,177 @@ const Rush = {
   }
 };
 
+/* ==================== 考试计划：倒计时 + 倒推每日任务 ==================== */
+const Plan = {
+  data(){ return state.plan || (state.plan={name:'',examDate:'',total:0,goalSynced:false}); },
+  daysLeft(){
+    const d=this.data().examDate;
+    if(!d) return -1;
+    const t=new Date(d+'T23:59:59').getTime();
+    return Math.ceil((t-Date.now())/DAY);
+  },
+  mastered(){ return WORDS.filter(w=>isMastered(w)).length; },
+  render(){
+    const p=this.data();
+    const card=document.getElementById('examCard');
+    if(card){
+      const left=this.daysLeft();
+      if(!p.examDate || left<0){ card.style.display='none'; }
+      else{
+        card.style.display='';
+        const done=this.mastered();
+        const total=Math.max(1,p.total||WORDS.length);
+        const remain=Math.max(0,total-done);
+        const perDay=left>0?Math.ceil(remain/left):remain;
+        const pct=Math.min(100,Math.round(done/total*100));
+        document.getElementById('examTitle').textContent=p.name||'考试倒计时';
+        const dl=document.getElementById('examDateLabel'); if(dl) dl.textContent=p.examDate;
+        document.getElementById('examDays').textContent=left===0?'今天':left;
+        document.getElementById('examUnit').textContent=left===0?'就是今天':'天';
+        document.getElementById('examStat').innerHTML='<b>'+done+'</b> / '+total+' 词 · 还剩 <b>'+remain+'</b> 词';
+        document.getElementById('examPerDay').innerHTML=remain===0?'<span class="exam-done">计划已完成 🎉</span>':('每天需斩 <b>'+perDay+'</b> 词');
+        document.getElementById('examBar').style.width=pct+'%';
+        document.getElementById('examPct').textContent=pct+'%';
+        document.getElementById('examNote').textContent=p.goalSynced?'每日目标已按计划自动调整':'点「按计划设定目标」自动倒推每日任务';
+        const btn=document.getElementById('examApply');
+        if(btn){ btn.textContent=p.goalSynced?'目标已同步 ✓':'按计划设定目标'; btn.disabled=!!p.goalSynced||remain===0; }
+      }
+    }
+    const info=document.getElementById('planInfo');
+    if(info){
+      if(!p.examDate){ info.innerHTML='<p class="muted">还没有设定考试日期。设好后首页会显示倒计时，并自动算出每天要斩多少词。</p>'; }
+      else{
+        const left=this.daysLeft();
+        info.innerHTML='<div class="plan-sum"><span>目标</span><b>'+escapeHtml(p.name||'考试')+'</b></div>'+
+          '<div class="plan-sum"><span>日期</span><b>'+escapeHtml(p.examDate)+'</b></div>'+
+          '<div class="plan-sum"><span>剩余</span><b>'+(left>=0?left+' 天':'已结束')+'</b></div>'+
+          '<div class="plan-sum"><span>总词数</span><b>'+(p.total||WORDS.length)+' 词</b></div>';
+      }
+    }
+    const ed=document.getElementById('planExamDate'); if(ed && !ed.value) ed.value=p.examDate||'';
+    const en=document.getElementById('planName'); if(en && !en.value) en.value=p.name||'';
+    const et=document.getElementById('planTotal'); if(et && !et.value) et.value=p.total||WORDS.length;
+  },
+  save(){
+    const name=(document.getElementById('planName').value||'').trim().slice(0,20);
+    const examDate=document.getElementById('planExamDate').value||'';
+    const total=Math.max(1,parseInt(document.getElementById('planTotal').value,10)||WORDS.length);
+    Object.assign(this.data(),{name,examDate,total,goalSynced:false});
+    save(); this.render(); App.renderSettings();
+  },
+  applyGoal(){
+    const p=this.data(); const left=this.daysLeft();
+    if(left<0){ App.toast('考试日期已过，请重新设置'); return; }
+    const remain=Math.max(0,(p.total||WORDS.length)-this.mastered());
+    if(!remain){ App.toast('计划已完成，不用再赶进度'); return; }
+    const goal=Math.max(5,Math.min(200,Math.ceil(remain/Math.max(1,left))));
+    state.settings.dailyGoal=goal; p.goalSynced=true; save();
+    App.renderSettings(); this.render(); App.toast('每日目标已设为 '+goal+' 词');
+  },
+  clear(){
+    Object.assign(this.data(),{name:'',examDate:'',total:0,goalSynced:false});
+    save(); this.render(); App.renderSettings(); App.toast('已清除考试计划');
+  }
+};
+
+/* ==================== 学习统计：周趋势 + 正确率 + 时段分布 ==================== */
+const Stats = {
+  range: 7,
+  setRange(n){ this.range=n; this.render(); },
+  streak(){
+    let n=0; const d=new Date();
+    // 今天没学则从昨天开始算，不打断连续
+    if(!(state.history[todayStr(d)]||{}).learned) d.setTime(d.getTime()-DAY);
+    for(let i=0;i<400;i++){
+      const h=state.history[todayStr(d)];
+      if(h && h.learned>0){ n++; d.setTime(d.getTime()-DAY); } else break;
+    }
+    return n;
+  },
+  totals(){
+    let learned=0,quiz=0,correct=0,days=0;
+    Object.values(state.history).forEach(h=>{ learned+=h.learned||0; quiz+=h.quiz||0; correct+=h.correct||0; if((h.learned||0)>0) days++; });
+    return {learned,quiz,correct,days,rate:quiz?Math.round(correct/quiz*100):0};
+  },
+  render(){
+    const box=document.getElementById('statsBody'); if(!box) return;
+    const n=this.range, t=this.totals(), days=[];
+    for(let i=n-1;i>=0;i--){ const d=new Date(Date.now()-i*DAY); const k=todayStr(d); days.push({k,d,h:state.history[k]||{learned:0,quiz:0,correct:0}}); }
+    const max=Math.max(10,...days.map(x=>x.h.learned||0));
+    const accs=days.map(x=>x.h.quiz?Math.round((x.h.correct||0)/x.h.quiz*100):null);
+    const bars=days.map(x=>{
+      const v=x.h.learned||0, hp=Math.max(2,Math.round(v/max*100));
+      const wd=['日','一','二','三','四','五','六'][x.d.getDay()];
+      return '<div class="st-col"><div class="st-bar-wrap"><div class="st-bar'+(v?'':' zero')+'" style="height:'+hp+'%"></div><span class="st-val">'+(v||'')+'</span></div><span class="st-day">'+(n===7?wd:String(x.d.getMonth()+1)+'/'+x.d.getDate())+'</span></div>';
+    }).join('');
+    const pts=accs.map((a,i)=>a===null?null:{x:(i+.5)/n*100,y:100-a});
+    let line='';
+    if(pts.filter(Boolean).length>=2){
+      const good=pts.filter(Boolean);
+      line=good.map((p,i)=>(i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ');
+    }
+    // 圆点用 HTML 绝对定位，避免 SVG preserveAspectRatio=none 把圆拉成椭圆
+    const dots=pts.map((p,i)=>p?'<i class="st-dot" style="left:'+p.x.toFixed(1)+'%;top:'+p.y.toFixed(1)+'%" title="'+days[i].k+'：'+accs[i]+'%"></i>':'').join('');
+
+    // 学习时段：按单词最近一次学习时间分桶
+    const buckets=new Array(6).fill(0);
+    Object.values(state.prog).forEach(p=>{
+      if(!p.last) return;
+      const h=new Date(p.last).getHours();
+      const idx=h<6?0:h<10?1:h<14?2:h<18?3:h<22?4:5;
+      buckets[idx]++;
+    });
+    const bmax=Math.max(1,...buckets);
+    const timeBars=buckets.map((v,i)=>'<div class="st-time-col"><div class="st-time-bar" style="height:'+Math.max(3,Math.round(v/bmax*100))+'%"></div><span>'+['凌晨','早上','上午','下午','晚上','深夜'][i]+'</span><b>'+v+'</b></div>').join('');
+
+    // 掌握阶段分布
+    const lv=[0,0,0,0,0,0,0,0];
+    WORDS.forEach(w=>{ const p=getProg(w); lv[p&&p.level!=null?Math.min(7,p.level):0]++; });
+    const lvMax=Math.max(1,...lv);
+    const lvBars=lv.map((v,i)=>'<div class="st-lv-row"><span>'+LEVEL_NAMES[i]+'</span><div class="st-lv-track"><div style="width:'+Math.round(v/lvMax*100)+'%"></div></div><b>'+v+'</b></div>').join('');
+
+    box.innerHTML=
+      '<div class="card st-card">'+
+        '<div class="section-head"><h2>学习趋势</h2><div class="seg-tabs">'+
+          '<button class="seg'+(n===7?' on':'')+'" onclick="Stats.setRange(7)">近 7 天</button>'+
+          '<button class="seg'+(n===14?' on':'')+'" onclick="Stats.setRange(14)">近 14 天</button>'+
+          '<button class="seg'+(n===30?' on':'')+'" onclick="Stats.setRange(30)">近 30 天</button>'+
+        '</div></div>'+
+        '<div class="st-chart">'+bars+'</div>'+
+      '</div>'+
+      '<div class="card st-card">'+
+        '<div class="section-head"><h2>正确率走势</h2><span class="section-note">答题正确率 %</span></div>'+
+        '<div class="st-line-wrap"><svg viewBox="0 0 100 100" preserveAspectRatio="none">'+
+          '<line x1="0" y1="0" x2="100" y2="0" stroke="var(--line)" stroke-width="0.5"/>'+
+          '<line x1="0" y1="50" x2="100" y2="50" stroke="var(--line)" stroke-width="0.4" stroke-dasharray="2 2"/>'+
+          '<line x1="0" y1="100" x2="100" y2="100" stroke="var(--line)" stroke-width="0.5"/>'+
+          (line?'<path d="'+line+'" fill="none" stroke="var(--blue)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>':'')+
+        '</svg>'+dots+'</div>'+
+        (line?'':'<div class="st-empty">还没有答题记录，去做几道测试吧</div>')+
+      '</div>'+
+      '<div class="card st-card">'+
+        '<div class="section-head"><h2>累计数据</h2><span class="section-note">从开始使用至今</span></div>'+
+        '<div class="st-total">'+
+          '<div><b>'+t.learned+'</b><span>累计学习词次</span></div>'+
+          '<div><b>'+t.quiz+'</b><span>累计答题</span></div>'+
+          '<div><b>'+t.rate+'%</b><span>总正确率</span></div>'+
+          '<div><b>'+this.streak()+'</b><span>当前连续天数</span></div>'+
+          '<div><b>'+(state.stats.bestStreak||this.streak())+'</b><span>最长连续</span></div>'+
+          '<div><b>'+t.days+'</b><span>学习天数</span></div>'+
+        '</div>'+
+        '<button class="btn btn-ghost btn-sm st-share" onclick="ShareCard.open()">🖼 生成学习报告</button>'+
+      '</div>'+
+      '<div class="card st-card">'+
+        '<div class="section-head"><h2>学习时段</h2><span class="section-note">按最近学习时间统计</span></div>'+
+        '<div class="st-times">'+timeBars+'</div>'+
+      '</div>'+
+      '<div class="card st-card">'+
+        '<div class="section-head"><h2>记忆阶段分布</h2><span class="section-note">共 '+WORDS.length+' 词</span></div>'+
+        '<div class="st-lvs">'+lvBars+'</div>'+
+      '</div>';
+  }
+};
+
 /* ==================== App 控制器 ==================== */
 const App = {
   toast(msg){
@@ -1027,7 +1202,6 @@ const App = {
   },
   go(page){
     if(page==='learn') page='home';
-    if(page==='stats') page='profile';
     const el=document.getElementById('page-'+page);
     if(!el) return;
     // 离开挑战页时停掉计时器
@@ -1035,7 +1209,7 @@ const App = {
     document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
     el.classList.add('active');
     const tabMap={home:'home',study:'home',quiz:'home',review:'review',shelf:'shelf',book:'shelf',mine:'shelf',
-      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home'};
+      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home',stats:'profile'};
     const cur=tabMap[page]||'';
     document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('active', b.dataset.page===cur));
     if(page==='home') this.renderHome();
@@ -1045,6 +1219,7 @@ const App = {
     if(page==='book') this.renderBook();
     if(page==='wrong') this.renderWrong();
     if(page==='badge') Badge.render();
+    if(page==='stats') Stats.render();
     if(page==='rush') Rush.render();
     if(page==='settings') this.renderSettings();
     if(page==='quiz') this.renderQuizInfo();
@@ -1114,6 +1289,7 @@ const App = {
     this.renderCalendar();
     this.updateChrome();
     Daily.render();
+    Plan.render();
     const rb=document.getElementById('rushBestHome'); if(rb) rb.textContent=Rush.bestScore();
   },
   renderCalendar(){
@@ -1585,17 +1761,27 @@ const App = {
     const pages=Math.max(1,Math.ceil(list.length/bookPageSize));
     if(bookPage>=pages)bookPage=pages-1;
     const slice=list.slice(bookPage*bookPageSize,(bookPage+1)*bookPageSize);
+    bookVisible=list; bookPageSlice=slice;
     document.getElementById('wordList').innerHTML=slice.length?slice.map(w=>{
       const p=getProg(w.word);
       let status='new',stxt='未学习';
       if(p&&p.seen>0){ if(isMastered(w.word)){status='mastered';stxt='已掌握';}else{status='learning';stxt='学习中';} }
-      return '<div class="word-item" onclick="Detail.open(\''+escapeHtml(w.word)+'\')">'+
-        '<span class="wi-star '+(p&&p.starred?'on':'')+'" onclick="event.stopPropagation();App.starWord(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+'</span>'+
+      const key=escapeHtml(w.word);
+      const batch=bookBatch
+        ? '<span class="wi-check'+(bookSelected.has(w.word)?' on':'')+'" onclick="event.stopPropagation();App.batchPick(\''+key+'\')">'+(bookSelected.has(w.word)?'✓':'')+'</span>'
+        : '<span class="wi-star '+(p&&p.starred?'on':'')+'" onclick="event.stopPropagation();App.starWord(\''+key+'\')">'+(p&&p.starred?'★':'☆')+'</span>';
+      return '<div class="word-item'+(bookBatch?' batching':'')+'" onclick="'+(bookBatch?'App.batchPick(\''+key+'\')':'Detail.open(\''+key+'\')')+'">'+
+        batch+
         '<div class="wi-main"><div class="wi-word">'+escapeHtml(w.word)+'<span class="wi-phonetic">'+escapeHtml(w.phonetic||'')+'</span></div><div class="wi-meaning">'+escapeHtml(w.meaning||'')+'</div></div>'+
         '<span class="wi-unit">'+escapeHtml(String(w.unit||'').replace(/^读写教程2 Unit /,'U'))+'</span><span class="wi-status '+status+'">'+stxt+'</span>'+
-        '<span class="wi-speak" onclick="event.stopPropagation();speak(\''+escapeHtml(w.word)+'\')">🔊</span>'+
+        '<span class="wi-speak" onclick="event.stopPropagation();speak(\''+key+'\')">🔊</span>'+
       '</div>';
     }).join(''):'<div class="card" style="text-align:center;color:var(--muted)">没有找到符合条件的单词</div>';
+    const bm=document.getElementById('bookManageBtn');
+    if(bm){ bm.textContent=bookBatch?'退出批量':'批量管理'; bm.classList.toggle('active',bookBatch); }
+    const bar=document.getElementById('batchBar');
+    if(bar) bar.style.display=bookBatch?'flex':'none';
+    if(bookBatch){ const bc=document.getElementById('batchCount'); if(bc) bc.textContent='已选 '+bookSelected.size+' 词'; }
     let pg='';
     pg+='<button '+(bookPage===0?'disabled':'')+' onclick="App.bookGo('+(bookPage-1)+')">←</button>';
     for(let i=0;i<pages;i++){
@@ -1607,6 +1793,46 @@ const App = {
   },
   bookGo(p){ bookPage=p; this.renderBook(); window.scrollTo({top:0,behavior:'smooth'}); },
   starWord(w){ const p=ensureProg(w); p.starred=!p.starred; save(); this.renderBook(); },
+
+  /* ---------- 单词本批量操作 ---------- */
+  toggleBatch(){ bookBatch=!bookBatch; if(!bookBatch) bookSelected.clear(); this.renderBook(); },
+  batchPick(w){
+    if(bookSelected.has(w)) bookSelected.delete(w); else bookSelected.add(w);
+    this.renderBook();
+  },
+  batchSelectPage(){
+    const all=bookPageSlice.every(w=>bookSelected.has(w.word));
+    bookPageSlice.forEach(w=>{ if(all) bookSelected.delete(w.word); else bookSelected.add(w.word); });
+    this.renderBook();
+  },
+  batchClear(){ bookSelected.clear(); this.renderBook(); },
+  batchStar(on){
+    if(!bookSelected.size){ this.toast('先选几个单词'); return; }
+    let n=0;
+    bookSelected.forEach(w=>{ const p=ensureProg(w); if(p.starred!==on){ p.starred=on; n++; } });
+    save(); this.renderBook(); this.toast((on?'已收藏 ':'已取消收藏 ')+n+' 词');
+  },
+  batchChop(){
+    if(!bookSelected.size){ this.toast('先选几个单词'); return; }
+    const t=getToday(); let n=0;
+    bookSelected.forEach(w=>{
+      const p=ensureProg(w);
+      if(p.level>=7) return;
+      p.seen=(p.seen||0)+1; p.level=7; p.due=Date.now()+INTERVALS[7]*DAY; p.last=Date.now();
+      t.learned=(t.learned||0)+1; n++;
+    });
+    state.coins=(state.coins||0)+n*3;
+    state.stats.chopCount=(state.stats.chopCount||0)+n;
+    save(); this.updateChrome(); this.renderBook();
+    this.toast('斩了 '+n+' 词 · 🪙 +'+(n*3));
+    Badge.check();
+  },
+  batchQuiz(){
+    if(!bookSelected.size){ this.toast('先选几个单词'); return; }
+    const list=WORDS.filter(w=>bookSelected.has(w.word));
+    if(list.length<4){ this.toast('至少选 4 个单词'); return; }
+    this.startQuiz('en2cn',list);
+  },
 
   /* ---------- 统计 ---------- */
   calcStreak(){
@@ -1981,6 +2207,7 @@ const App = {
       '<label class="unit-check"><input type="checkbox" value="'+u+'" '+(state.settings.units.indexOf(u)>=0?'checked':'')+' onchange="App.setUnit(\''+u+'\',this.checked)">'+u+'</label>').join('');
     const bu=document.getElementById('bookUnit');
     if(bu) bu.innerHTML='<option value="all">所有单元</option>'+UNIT_NAMES.map(u=>'<option value="'+u+'">'+u+'</option>').join('');
+    Plan.render();
   },
   setUnit(u,on){
     const i=state.settings.units.indexOf(u);
@@ -1991,7 +2218,7 @@ const App = {
     }
     save(); this.renderShelf(); this.renderSettings(); this.renderHome();
   },
-  changeGoal(d){ state.settings.dailyGoal=Math.max(5,Math.min(100,state.settings.dailyGoal+d)); save(); this.renderSettings(); this.renderHome(); },
+  changeGoal(d){ state.settings.dailyGoal=Math.max(5,Math.min(100,state.settings.dailyGoal+d)); Plan.data().goalSynced=false; save(); this.renderSettings(); this.renderHome(); },
   changeRate(d){ state.settings.rate=Math.max(0.5,Math.min(1.5,Math.round((state.settings.rate+d)*10)/10)); save(); this.renderSettings(); speak('hello'); },
   setTtsMode(mode){ state.settings.ttsMode=mode; save(); this.renderSettings(); this.toast(mode==='auto'?'自动选择发音方式':(mode==='online'?'使用在线发音':'使用本地发音')); speak('hello'); },
   exportData(){
@@ -2128,6 +2355,7 @@ const Sync = {
     state.badges=Object.assign({},cloudData.badges||{},state.badges||{});
     const cs=cloudData.stats||{};
     Object.keys(state.stats).forEach(k=>{ state.stats[k]=Math.max(state.stats[k]||0, cs[k]||0); });
+    if(cloudData.plan && (cloudData.plan.examDate||'')>(state.plan.examDate||'')) state.plan=Object.assign({},state.plan,cloudData.plan);
     localStorage.setItem(LS_KEY, JSON.stringify(state));
     App.renderHome(); App.renderSettings();
   },

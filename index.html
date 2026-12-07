@@ -79,6 +79,22 @@
         </div>
       </div>
 
+      <div class="card exam-card" id="examCard" style="display:none">
+        <div class="ec-top">
+          <span class="ec-tag" id="examTitle">考试倒计时</span>
+          <span class="ec-date"><span id="examDateLabel"></span> · <span id="examPct">0%</span></span>
+        </div>
+        <div class="ec-main">
+          <div class="ec-days"><b id="examDays">0</b><span id="examUnit">天</span></div>
+          <div class="ec-info">
+            <div class="ec-stat" id="examStat"></div>
+            <div class="ec-per" id="examPerDay"></div>
+          </div>
+        </div>
+        <div class="ec-bar"><div id="examBar"></div></div>
+        <div class="ec-foot"><span id="examNote"></span><button id="examApply" onclick="Plan.applyGoal()">按计划设定目标</button></div>
+      </div>
+
       <div class="card daily-card" id="dailyCard"></div>
 
       <div class="quick-row">
@@ -305,6 +321,11 @@
           <span class="mi-text"><b>成就</b><small id="miBadge">解锁成就领取斩币</small></span>
           <span class="chev">›</span>
         </button>
+        <button class="menu-item" onclick="App.go('stats')">
+          <span class="mi-icon i-violet">📊</span>
+          <span class="mi-text"><b>学习统计</b><small>趋势、正确率、时段与记忆阶段</small></span>
+          <span class="chev">›</span>
+        </button>
         <button class="menu-item" onclick="App.go('mine')">
           <span class="mi-icon i-amber">📋</span>
           <span class="mi-text"><b>我的词库</b><small>批量粘贴导入自己的单词</small></span>
@@ -365,6 +386,15 @@
       </div>
 
       <div class="card rush-result" id="rushResult" style="display:none"></div>
+    </section>
+
+    <!-- ========== 学习统计 ========== -->
+    <section class="page" id="page-stats">
+      <div class="page-head">
+        <h2>学习统计</h2>
+        <p class="muted">每一次斩词都留下了痕迹</p>
+      </div>
+      <div id="statsBody"></div>
     </section>
 
     <!-- ========== 成就 ========== -->
@@ -468,10 +498,21 @@
           </select>
           <select id="bookUnit" class="select" onchange="App.renderBook()"><option value="all">所有单元</option></select>
           <span class="book-count" id="bookCount"></span>
+          <button class="btn btn-ghost btn-sm book-manage" id="bookManageBtn" onclick="App.toggleBatch()">批量管理</button>
         </div>
       </div>
       <div class="word-list" id="wordList"></div>
       <div class="pagination" id="pagination"></div>
+      <div class="batch-bar" id="batchBar" style="display:none">
+        <div class="bb-top"><b id="batchCount">已选 0 词</b><div><button onclick="App.batchSelectPage()">全选本页</button><button onclick="App.batchClear()">清空</button></div></div>
+        <div class="bb-actions">
+          <button onclick="App.batchStar(true)">⭐ 收藏</button>
+          <button onclick="App.batchStar(false)">☆ 取消</button>
+          <button onclick="App.batchChop()">⚔ 斩掉</button>
+          <button onclick="App.batchQuiz()">✏️ 测试</button>
+        </div>
+        <button class="bb-done" onclick="App.toggleBatch()">完成</button>
+      </div>
     </section>
 
     <!-- ========== 同步 ========== -->
@@ -549,6 +590,19 @@
         <div class="setting-row column">
           <div><b>参与学习的单元</b><p class="muted">未选中的单元不参与学习和测试</p></div>
           <div class="unit-checks" id="unitChecks"></div>
+        </div>
+      </div>
+      <div class="card settings-card">
+        <div class="section-head"><h2>考试计划</h2><span class="section-note">倒推每日任务</span></div>
+        <div class="plan-form">
+          <label>计划名称<input type="text" id="planName" class="select" placeholder="如：期末考试" maxlength="20" onchange="Plan.save()"></label>
+          <label>考试日期<input type="date" id="planExamDate" class="select" onchange="Plan.save()"></label>
+          <label>目标词数<input type="number" id="planTotal" class="select" min="1" max="5000" onchange="Plan.save()"></label>
+        </div>
+        <div id="planInfo" class="plan-info"></div>
+        <div class="btn-group wrap">
+          <button class="btn btn-primary btn-sm" onclick="Plan.applyGoal()">按计划设定目标</button>
+          <button class="btn btn-ghost btn-sm" onclick="Plan.clear()">清除计划</button>
         </div>
       </div>
       <div class="card settings-card">
