@@ -708,6 +708,218 @@ const Remind = {
   }
 };
 
+/* ==================== 每日一词：按日期固定选一个词，全天不变 ==================== */
+const Daily = {
+  word: null,
+  // 用日期做种子，保证同一天所有人看到同一个词
+  pick(){
+    const pool=activeWords();
+    if(!pool.length) return null;
+    const d=new Date();
+    const seed=d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+    let x=seed;
+    x=(x*9301+49297)%233280;
+    return pool[x%pool.length];
+  },
+  render(){
+    const box=document.getElementById('dailyCard'); if(!box) return;
+    const w=this.word=this.pick();
+    if(!w){ box.style.display='none'; return; }
+    box.style.display='block';
+    const d=new Date();
+    const dateTxt=(d.getMonth()+1)+'月'+d.getDate()+'日';
+    const html=
+      '<div class="dw-top"><span class="dw-tag">📖 每日一词</span><span class="dw-date">'+dateTxt+'</span></div>'+
+      '<div class="dw-word">'+escapeHtml(w.word)+'</div>'+
+      '<div class="dw-phon">'+escapeHtml(w.phonetic||'')+
+        '<button class="dw-speak" onclick="speak(\''+escapeHtml(w.word)+'\')">🔊</button></div>'+
+      '<div class="dw-mean">'+escapeHtml(w.meaning||'')+'</div>'+
+      '<div id="dwSent"></div>'+
+      '<div class="dw-actions">'+
+        '<button class="dw-btn" onclick="Daily.openDetail()">查看完整词条</button>'+
+        '<button class="dw-btn primary" id="dwChop" onclick="Daily.chop()">斩了这个词</button>'+
+      '</div>';
+    box.innerHTML=html;
+    const p=getProg(w.word);
+    if(isMastered(w.word)){
+      const b=document.getElementById('dwChop');
+      if(b){ b.textContent='已斩 ✓'; b.classList.add('done'); b.disabled=true; }
+    }
+    Dict.fetch(w.word, rec=>{
+      const el=document.getElementById('dwSent');
+      if(!el || !rec || !rec.sentences || !rec.sentences.length) return;
+      const s=rec.sentences[0];
+      el.innerHTML='<div class="dw-sent"><div class="en">'+highlightWord(s.en,w.word)+'</div><div class="cn">'+escapeHtml(s.cn)+'</div></div>';
+    });
+  },
+  openDetail(){ if(this.word) Detail.open(this.word); },
+  chop(){
+    const w=this.word; if(!w) return;
+    Detail.word=w; Detail.chop();
+    this.render();
+  }
+};
+
+/* ==================== 记忆曲线：未来 14 天复习量预测 ==================== */
+const Forecast = {
+  render(){
+    const box=document.getElementById('forecastBars'); if(!box) return;
+    const now=new Date(); now.setHours(0,0,0,0);
+    const days=new Array(14).fill(0);
+    const overdue={n:0};
+    activeWords().forEach(w=>{
+      const p=getProg(w); if(!p||!p.seen||isMastered(w)) return;
+      const dd=Math.floor((p.due-now.getTime())/DAY);
+      if(dd<0) overdue.n++;
+      else if(dd<14) days[dd]++;
+    });
+    const max=Math.max(1,...days,overdue.n);
+    const labels=[];
+    for(let i=0;i<14;i++){
+      const d=new Date(now.getTime()+i*DAY);
+      labels.push(i===0?'今天':(i===1?'明天':(d.getMonth()+1)+'/'+d.getDate()));
+    }
+    let html='';
+    if(overdue.n){
+      html+='<div class="fc-col overdue"><div class="fc-bar"><div style="height:'+(overdue.n/max*100)+'%"></div></div>'+
+        '<span class="fc-num">'+overdue.n+'</span><span class="fc-lab">逾期</span></div>';
+    }
+    html+=days.map((n,i)=>
+      '<div class="fc-col'+(n===0?' zero':'')+(i===0?' today':'')+'">'+
+        '<div class="fc-bar"><div style="height:'+(n/max*100)+'%"></div></div>'+
+        '<span class="fc-num">'+n+'</span>'+
+        '<span class="fc-lab">'+labels[i]+'</span>'+
+      '</div>').join('');
+    box.innerHTML=html;
+    const sum=days.reduce((a,b)=>a+b,0)+overdue.n;
+    const note=document.getElementById('forecastNote');
+    if(note) note.textContent = overdue.n ? ('有 '+overdue.n+' 个词已逾期，未来两周共 '+sum+' 次复习') : ('未来两周共 '+sum+' 次复习');
+  }
+};
+
+/* ==================== 限时挑战：60 秒连击 PK ==================== */
+const Rush = {
+  sec: 60, left: 0, timer: null, combo: 0, best: 0, score: 0, total: 0, pool: [], cur: null, active: false,
+  bestKey: 'shucizhan_rush_best',
+  bestScore(){ try{ return Number(localStorage.getItem(this.bestKey))||0; }catch(e){ return 0; } },
+  start(){
+    const pool=activeWords().filter(w=>getProg(w)&&getProg(w).seen>0);
+    const src=pool.length>=8?pool:activeWords();
+    if(src.length<4){ App.toast('词库不足'); return; }
+    this.pool=shuffle(src.slice());
+    this.left=this.sec; this.combo=0; this.score=0; this.total=0; this.active=true; this.cur=null;
+    document.getElementById('rushStart').style.display='none';
+    document.getElementById('rushBody').style.display='block';
+    document.getElementById('rushResult').style.display='none';
+    this.tickUI();
+    this.next();
+    clearInterval(this.timer);
+    this.timer=setInterval(()=>{
+      this.left--;
+      this.tickUI();
+      if(this.left<=0){ this.finish(); }
+    },1000);
+  },
+  tickUI(){
+    const t=document.getElementById('rushTime'); if(t) t.textContent=this.left;
+    const s=document.getElementById('rushScore'); if(s) s.textContent=this.score;
+    const c=document.getElementById('rushCombo'); if(c){ c.textContent=this.combo>1?('连击 x'+this.combo):''; }
+    const bar=document.getElementById('rushBar'); if(bar) bar.style.width=(this.left/this.sec*100)+'%';
+    const box=document.getElementById('rushBody');
+    if(box) box.classList.toggle('urgent',this.left<=10);
+  },
+  next(){
+    if(!this.active) return;
+    if(this.pool.length<4) this.pool=shuffle(activeWords().slice());
+    const w=this.cur=this.pool.pop();
+    const head=x=>String(x.meaning||x.definition||'').split('；')[0].trim();
+    const correct=head(w);
+    const ds=[];
+    for(const x of shuffle(activeWords())){
+      const c=head(x);
+      if(c && c!==correct && ds.indexOf(c)<0) ds.push(c);
+      if(ds.length>=3) break;
+    }
+    const answers=sample([correct].concat(ds));
+    document.getElementById('rushWord').textContent=w.word;
+    document.getElementById('rushOptions').innerHTML=answers.map((a,i)=>
+      '<button class="opt" data-val="'+escapeHtml(a)+'" onclick="Rush.answer(this)">'+
+      '<span class="opt-key">'+'ABCD'[i]+'</span><span>'+escapeHtml(a)+'</span></button>').join('');
+    speak(w.word);
+  },
+  answer(btn){
+    if(!this.active) return;
+    const w=this.cur;
+    const correct=String(w.meaning||'').split('；')[0].trim();
+    const ok=btn.dataset.val===correct;
+    this.total++;
+    document.querySelectorAll('#rushOptions .opt').forEach(o=>{
+      o.classList.add('disabled');
+      if(o.dataset.val===correct) o.classList.add('correct');
+    });
+    if(ok){
+      this.combo++;
+      // 连击越高每题得分越多
+      this.score+=10+Math.min(20,(this.combo-1)*5);
+      if(this.combo>this.best) this.best=this.combo;
+      const p=ensureProg(w.word);
+      p.seen++; p.correct++; p.last=Date.now(); p.streak=(p.streak||0)+1;
+      if(p.streak>=2) p.wrong=0;
+      if(p.level<7) p.level++;
+      p.due=Date.now()+INTERVALS[Math.min(p.level,INTERVALS.length-1)]*DAY;
+    }else{
+      this.combo=0;
+      const p=ensureProg(w.word);
+      p.seen++; p.wrong=(p.wrong||0)+1; p.streak=0; p.last=Date.now();
+      p.level=Math.max(0,(p.level||0)-1);
+      p.due=Date.now()+60000;
+    }
+    const t=getToday(); t.quiz++; if(ok) t.correct++;
+    this.tickUI();
+    // 答对立刻跳下一题，答错停 450ms 让人看清正确答案
+    if(ok) this.next();
+    else setTimeout(()=>this.next(),450);
+  },
+  finish(){
+    this.active=false;
+    clearInterval(this.timer);
+    document.getElementById('rushBody').style.display='none';
+    const r=document.getElementById('rushResult'); r.style.display='block';
+    const best=this.bestScore();
+    const isNew=this.score>best;
+    if(isNew){ try{ localStorage.setItem(this.bestKey,String(this.score)); }catch(e){} }
+    const gain=Math.round(this.score/20);
+    if(gain>0){ state.coins=(state.coins||0)+gain; save(); App.updateChrome(); }
+    const acc=this.total?Math.round(this.best/1):0;
+    r.innerHTML='<div class="rr-emoji">'+(this.score>=600?'🏆':this.score>=300?'🎉':'💪')+'</div>'+
+      '<div class="rr-score">'+this.score+'</div>'+
+      '<div class="rr-label">挑战得分'+(isNew?' · <b>新纪录！</b>':'')+'</div>'+
+      '<div class="rr-grid">'+
+        '<div><b>'+this.total+'</b><span>答题数</span></div>'+
+        '<div><b>'+this.best+'</b><span>最高连击</span></div>'+
+        '<div><b>'+Math.max(best,this.score)+'</b><span>历史最佳</span></div>'+
+      '</div>'+
+      (gain?'<div class="rr-coin">🪙 +'+gain+' 斩币</div>':'')+
+      '<div class="rr-actions">'+
+        '<button class="btn btn-ghost" onclick="Rush.reset()">返回</button>'+
+        '<button class="btn btn-primary" onclick="Rush.start()">再来一局</button>'+
+      '</div>';
+    // 让结算先显示一会儿，成就弹窗再来
+    setTimeout(()=>Badge.check(),1600);
+  },
+  reset(){
+    this.active=false; clearInterval(this.timer);
+    document.getElementById('rushStart').style.display='block';
+    document.getElementById('rushBody').style.display='none';
+    document.getElementById('rushResult').style.display='none';
+    const b=document.getElementById('rushBest');
+    if(b) b.textContent=this.bestScore();
+  },
+  render(){
+    const b=document.getElementById('rushBest'); if(b) b.textContent=this.bestScore();
+  }
+};
+
 /* ==================== App 控制器 ==================== */
 const App = {
   toast(msg){
@@ -725,10 +937,12 @@ const App = {
     if(page==='stats') page='profile';
     const el=document.getElementById('page-'+page);
     if(!el) return;
+    // 离开挑战页时停掉计时器
+    if(Rush.active && page!=='rush'){ Rush.active=false; clearInterval(Rush.timer); }
     document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
     el.classList.add('active');
     const tabMap={home:'home',study:'home',quiz:'home',review:'review',shelf:'shelf',book:'shelf',mine:'shelf',
-      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile'};
+      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home'};
     const cur=tabMap[page]||'';
     document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('active', b.dataset.page===cur));
     if(page==='home') this.renderHome();
@@ -738,6 +952,7 @@ const App = {
     if(page==='book') this.renderBook();
     if(page==='wrong') this.renderWrong();
     if(page==='badge') Badge.render();
+    if(page==='rush') Rush.render();
     if(page==='settings') this.renderSettings();
     if(page==='quiz') this.renderQuizInfo();
     if(page==='sync') Sync.render();
@@ -780,6 +995,8 @@ const App = {
     if(sub) sub.textContent='读写教程2 · '+aw.length+' 词';
     this.renderCalendar();
     this.updateChrome();
+    Daily.render();
+    const rb=document.getElementById('rushBestHome'); if(rb) rb.textContent=Rush.bestScore();
   },
   renderCalendar(){
     const box=document.getElementById('calendar'); if(!box) return;
@@ -1097,6 +1314,7 @@ const App = {
     document.getElementById('tomorrowList').innerHTML=soon.length
       ? soon.slice(0,30).map(w=>'<span class="mini-chip"><b>'+escapeHtml(w.word)+'</b> '+escapeHtml(String(w.meaning).split('；')[0])+'</span>').join('')
       : '<span class="muted">明天暂时没有到期的词</span>';
+    Forecast.render();
   },
   startReview(){ this.startStudy(true); },
 
