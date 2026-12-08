@@ -1964,7 +1964,29 @@ const App = {
   toggleSimplify(){
     state.settings.simplify=!state.settings.simplify;
     save(); this.renderUnitList();
-    this.toast(state.settings.simplify?'已显示简化中文释义':'已隐藏释义');
+    this.toast(state.settings.simplify?'已全部展开简化释义':'已全部收起释义');
+  },
+  // 单个单词独立展开/收起简化释义；顶部开关仍可一键全部展开
+  meanOpen:{},
+  uwMeanHtml(w){
+    const word=w.word;
+    const show=!!state.settings.simplify || !!this.meanOpen[word];
+    if(!show){
+      return '<button type="button" class="uw-hidden" onclick="App.toggleWordMean(\''+escapeHtml(word)+'\')">点这里看简化释义</button>';
+    }
+    const full=String(w.meaning||'');
+    const first=full.split(/[；;]/)[0].trim()||full;
+    const collapse=state.settings.simplify?'':'<button type="button" class="uw-collapse" onclick="App.toggleWordMean(\''+escapeHtml(word)+'\')">收起</button>';
+    return '<div class="uw-mean">'+escapeHtml(first)+'</div>'+collapse;
+  },
+  toggleWordMean(word){
+    this.meanOpen[word]=!this.meanOpen[word];
+    const card=Array.from(document.querySelectorAll('#unitWordGrid .uw-card')).find(c=>c.dataset.word===word);
+    const w=visibleWords().find(x=>x.word===word);
+    if(card&&w){
+      const mid=card.querySelector('.uw-mid');
+      if(mid) mid.innerHTML=this.uwMeanHtml(w);
+    }
   },
   unitStar(word){
     const p=ensureProg(word); p.starred=!p.starred; save();
@@ -1972,13 +1994,7 @@ const App = {
     if(b){ b.textContent=p.starred?'★':'☆'; b.classList.toggle('on',!!p.starred); }
     this.toast(p.starred?'已收藏到生词本 ⭐':'已从生词本取消');
   },
-  // 词表页默认隐藏释义；打开「简化中文释义」后只显示第一个义项
-  shortMeaning(w){
-    if(!state.settings.simplify) return '';
-    const full=String(w.meaning||'');
-    const first=full.split(/[；;]/)[0].trim();
-    return first||full;
-  },
+  // 词表页：每个单词独立控制简化释义（取第一个义项）
   renderUnitList(){
     const box=document.getElementById('unitWordGrid'); if(!box) return;
     const key=this.unitKey||'ALL';
@@ -1994,8 +2010,6 @@ const App = {
       const d=Dict.get(w.word);
       const pic=d&&d.pic;
       const p=getProg(w);
-      const mean=this.shortMeaning(w);
-      const showMean=!!state.settings.simplify;
       // 左侧一竖列单词（带小图 / 音标），中间简化中文释义，最右收藏·破·详
       return '<article class="uw-card" data-word="'+escapeHtml(w.word)+'">'+
         '<div class="uw-left">'+
@@ -2009,11 +2023,7 @@ const App = {
             '<div class="uw-phon">'+escapeHtml(w.phonetic||'')+'</div>'+
           '</div>'+
         '</div>'+
-        '<div class="uw-mid">'+
-          (showMean
-            ? '<div class="uw-mean">'+escapeHtml(mean)+'</div>'
-            : '<div class="uw-hidden">点上方开关看简化释义</div>')+
-        '</div>'+
+        '<div class="uw-mid">'+this.uwMeanHtml(w)+'</div>'+
         '<div class="uw-acts">'+
           '<button class="uw-act uw-star'+(p&&p.starred?' on':'')+'" onclick="App.unitStar(\''+escapeHtml(w.word)+'\')">'+(p&&p.starred?'★':'☆')+'<small>收藏</small></button>'+
           '<button class="uw-act uw-break" onclick="breakWord(\''+escapeHtml(w.word)+'\')">破</button>'+
