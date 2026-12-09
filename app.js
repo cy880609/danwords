@@ -32,7 +32,9 @@ const defaultState = () => ({
   // 累计统计
   stats: { bestStreak: 0, perfectQuiz: 0, totalQuiz: 0, chopCount: 0, pronounce: { good: 0, fair: 0, bad: 0 } },
   // 考试计划：{ name, examDate, total, goalSynced }
-  plan: { name: '', examDate: '', total: 0, goalSynced: false }
+  plan: { name: '', examDate: '', total: 0, goalSynced: false },
+  // 词汇量测试记录
+  vtest: { history: [], best: 0, last: 0 }
 });
 
 let state = load();
@@ -61,6 +63,8 @@ function load(){
     s.stats = Object.assign({ bestStreak:0, perfectQuiz:0, totalQuiz:0, chopCount:0, pronounce:{good:0,fair:0,bad:0} }, s.stats||{});
     s.stats.pronounce = Object.assign({good:0,fair:0,bad:0}, s.stats.pronounce||{});
     s.plan = Object.assign({ name:'', examDate:'', total:0, goalSynced:false }, s.plan||{});
+    s.vtest = Object.assign({ history:[], best:0, last:0 }, s.vtest||{});
+    if(!Array.isArray(s.vtest.history)) s.vtest.history=[];
     return s;
   }catch(e){ return defaultState(); }
 }
@@ -1478,7 +1482,7 @@ const App = {
     document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
     el.classList.add('active');
     const tabMap={home:'home',study:'home',quiz:'home',review:'review',shelf:'shelf',book:'shelf',mine:'shelf',unit:'shelf',
-      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home',stats:'profile',radio:'home'};
+      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home',stats:'profile',radio:'home',vtest:'profile'};
     const cur=tabMap[page]||'';
     document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('active', b.dataset.page===cur));
     if(page==='home') this.renderHome();
@@ -1492,6 +1496,7 @@ const App = {
     if(page==='stats') Stats.render();
     if(page==='radio'){ if(!Radio.list.length) Radio.build(); Radio.render(); }
     if(page==='rush') Rush.render();
+    if(page==='vtest'){ VTest.render(); const mv=document.getElementById('miVtest'); if(mv) mv.textContent=state.vtest.best?('历史最佳 '+state.vtest.best+' 词'):'分级抽样，估算你的词汇量'; }
     if(page==='settings') this.renderSettings();
     if(page==='quiz') this.renderQuizInfo();
     if(page==='sync') Sync.render();
@@ -3534,8 +3539,147 @@ document.addEventListener('keydown',e=>{
       const i='ABCD'.indexOf(k); if(opts[i])App.checkOpt(opts[i]);
     }
   }
+  if(page && page.id==='page-vtest' && VTest.active && !VTest.answered){
+    const k=e.key.toUpperCase();
+    if(['A','B','C','D'].includes(k)){
+      const opts=document.querySelectorAll('#vtOptions .opt');
+      const i='ABCD'.indexOf(k); if(opts[i]) VTest.choose(opts[i]);
+    }
+  }
   if(e.key==='Escape'){ Detail.close(); }
 });
+
+/* ==================== 词汇量测试（分级抽样 · 估算词汇量） ==================== */
+const VTest = {
+  active:false, q:[], idx:0, right:0, answered:false, per:3,
+  // 各级满分对应的累计词汇量阈值（共 6 级，由易到难）
+  TH:[1000,2000,3200,4500,6000,8000],
+  LEVEL_NAME:['小学','初中','高中','四级','六级','考研+'],
+  start(){
+    const byUnit={};
+    activeWords().forEach(w=>{ (byUnit[w.unit]=byUnit[w.unit]||[]).push(w); });
+    const units=UNIT_NAMES.filter(u=>byUnit[u]&&byUnit[u].length>=4);
+    if(units.length<2){ App.toast('词库单元太少，无法测试'); return; }
+    const all=activeWords();
+    const qs=[];
+    units.forEach((u,li)=>{
+      sample(byUnit[u],Math.min(this.per,byUnit[u].length)).forEach(w=>{
+        const distract=sample(all.filter(x=>x.word!==w.word&&String(x.meaning||'').split(/[；;]/)[0].trim()!==String(w.meaning||'').split(/[；;]/)[0].trim()),3);
+        const opts=shuffle([w].concat(distract).map(x=>({w:x.word,m:String(x.meaning||'').split(/[；;]/)[0].trim()})));
+        qs.push({w:w,opts:opts,level:li});
+      });
+    });
+    this.q=shuffle(qs); this.idx=0; this.right=0; this.answered=false; this.active=true;
+    this.byLevel=units.map(()=>({r:0,t:0}));
+    document.getElementById('vtModes').style.display='none';
+    document.getElementById('vtBody').style.display='block';
+    document.getElementById('vtResult').style.display='none';
+    this.show();
+  },
+  show(){
+    const item=this.q[this.idx]; if(!item) return this.finish();
+    this.answered=false;
+    const lv=item.level;
+    document.getElementById('vtBadge').textContent='难度 '+(lv+1)+' · '+this.LEVEL_NAME[lv];
+    document.getElementById('vtIdx').textContent=this.idx+1;
+    document.getElementById('vtTotal').textContent=this.q.length;
+    document.getElementById('vtBar').style.width=(this.idx/this.q.length*100)+'%';
+    document.getElementById('vtQuestion').textContent=item.w.word;
+    document.getElementById('vtSub').textContent=item.w.phonetic||'';
+    document.getElementById('vtOptions').innerHTML=item.opts.map((o,i)=>
+      '<button class="opt" data-i="'+i+'" onclick="VTest.choose(this)"><i>'+'ABCD'[i]+'</i><span>'+escapeHtml(o.m)+'</span></button>').join('');
+    document.getElementById('vtFeedback').innerHTML='';
+    document.getElementById('vtFeedback').className='quiz-feedback';
+    document.getElementById('vtFooter').innerHTML='';
+  },
+  choose(el){
+    if(this.answered) return;
+    this.answered=true;
+    const item=this.q[this.idx];
+    const i=Number(el.dataset.i);
+    const ok=item.opts[i].w===item.w.word;
+    if(ok) this.right++;
+    const bl=this.byLevel[item.level]; bl.t++; if(ok) bl.r++;
+    document.querySelectorAll('#vtOptions .opt').forEach((b,bi)=>{
+      if(item.opts[bi].w===item.w.word) b.classList.add('right');
+      else if(bi===i) b.classList.add('wrong');
+    });
+    const fb=document.getElementById('vtFeedback');
+    fb.className='quiz-feedback '+(ok?'good':'bad');
+    fb.innerHTML=(ok?'✓ 答对':'✗ 答错')+'<span class="fb-detail">'+escapeHtml(item.w.word)+' — '+escapeHtml(item.w.meaning||'')+'</span>';
+    document.getElementById('vtFooter').innerHTML='<button class="btn btn-primary" onclick="VTest.next()">'+(this.idx===this.q.length-1?'查看估算结果 →':'下一题 →')+'</button>';
+    speak(item.w.word);
+  },
+  next(){
+    this.idx++;
+    if(this.idx>=this.q.length) this.finish();
+    else this.show();
+  },
+  estimate(){
+    let vocab=0, prev=0, passed=0;
+    this.byLevel.forEach((b,i)=>{
+      const ratio=b.t?(b.r/b.t):0;
+      vocab += ratio*(this.TH[i]-prev);
+      prev=this.TH[i];
+      if(ratio>=0.5) passed=i+1;
+    });
+    vocab=Math.max(300,Math.min(8000,Math.round(vocab/50)*50));
+    const name=vocab<1500?'小学':vocab<2500?'初中':vocab<3500?'高中':vocab<4500?'四级':vocab<6000?'六级':'考研及以上';
+    return {vocab:vocab,name:name,passed:passed};
+  },
+  finish(){
+    this.active=false;
+    const est=this.estimate();
+    const vt=state.vtest;
+    vt.history.unshift({v:est.vocab,n:est.name,p:est.passed,r:this.right,t:this.q.length,at:Date.now()});
+    vt.history=vt.history.slice(0,12);
+    vt.best=Math.max(vt.best||0,est.vocab);
+    vt.last=est.vocab;
+    save();
+    document.getElementById('vtBody').style.display='none';
+    const r=document.getElementById('vtResult'); r.style.display='block';
+    const pct=Math.round(this.right/this.q.length*100);
+    const emoji=est.vocab>=6000?'🏆':est.vocab>=4500?'🎓':est.vocab>=3200?'👍':est.vocab>=2000?'💪':'📚';
+    const prev=vt.history[1];
+    const delta=prev?est.vocab-prev.v:null;
+    const bars=this.byLevel.map((b,i)=>{
+      const ratio=b.t?Math.round(b.r/b.t*100):0;
+      return '<div class="vt-lv"><span>L'+(i+1)+' '+this.LEVEL_NAME[i]+'</span><div class="vt-lv-bar"><i style="width:'+ratio+'%"></i></div><b>'+b.r+'/'+b.t+'</b></div>';
+    }).join('');
+    r.innerHTML='<div class="vt-score"><div class="vt-emoji">'+emoji+'</div>'+
+      '<div class="vt-num">'+est.vocab+'</div><div class="vt-label">估算词汇量 · '+est.name+'水平</div>'+
+      '<div class="vt-meta">答对 '+this.right+'/'+this.q.length+'（'+pct+'%）'+
+      (delta===null?'':' · <span class="'+(delta>=0?'up':'down')+'">'+(delta>=0?'↑ +':'↓ ')+delta+' 较上次</span>')+'</div></div>'+
+      '<div class="vt-levels">'+bars+'</div>'+
+      '<div class="vt-hint">基于本书 '+activeWords().length+' 词的分级抽样估算，仅供了解相对水平，非精确词汇量。</div>'+
+      '<div class="vt-actions"><button class="btn btn-ghost" onclick="VTest.quit()">返回</button>'+
+      '<button class="btn btn-primary" onclick="VTest.start()">再测一次</button></div>';
+    this.render();
+    setTimeout(()=>Badge.check(),700);
+  },
+  quit(){
+    this.active=false;
+    document.getElementById('vtBody').style.display='none';
+    document.getElementById('vtResult').style.display='none';
+    document.getElementById('vtModes').style.display='block';
+    this.render();
+  },
+  render(){
+    const box=document.getElementById('vtHistory'); if(!box) return;
+    const h=state.vtest.history||[];
+    const best=document.getElementById('vtBest'); if(best) best.textContent=state.vtest.best||0;
+    if(!h.length){ box.innerHTML='<div class="vt-empty">还没有测试记录，点「开始测试」了解一下自己的词汇量吧</div>'; return; }
+    const vals=h.slice().reverse().map(x=>x.v);
+    const max=Math.max.apply(null,vals.concat([8000]));
+    const pts=vals.map((v,i)=>{const x=(i/Math.max(1,vals.length-1))*100;const y=100-(v/max)*100;return x+','+y;}).join(' ');
+    const dots=vals.map((v,i)=>{const x=(i/Math.max(1,vals.length-1))*100;const y=100-(v/max)*100;return '<i class="st-dot" style="left:'+x+'%;top:'+y+'%"></i>';}).join('');
+    box.innerHTML='<div class="vt-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="'+pts+'" fill="none" stroke="var(--blue,#3B76F0)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>'+dots+'</div>'+
+      '<div class="vt-hist-list">'+h.slice(0,5).map(x=>{
+        const d=new Date(x.at);
+        return '<div><span>'+(d.getMonth()+1)+'/'+d.getDate()+'</span><b>'+x.v+'</b><em>'+escapeHtml(x.n)+' · '+x.r+'/'+x.t+'</em></div>';
+      }).join('')+'</div>';
+  }
+};
 
 /* ==================== 初始化 ==================== */
 Dict.load();

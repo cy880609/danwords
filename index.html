@@ -369,6 +369,11 @@
           <span class="mi-text"><b>学习统计</b><small>趋势、正确率、时段与记忆阶段</small></span>
           <span class="chev">›</span>
         </button>
+        <button class="menu-item" onclick="App.go('vtest')">
+          <span class="mi-icon i-blue">📏</span>
+          <span class="mi-text"><b>词汇量测试</b><small id="miVtest">分级抽样，估算你的词汇量</small></span>
+          <span class="chev">›</span>
+        </button>
         <button class="menu-item" onclick="App.go('mine')">
           <span class="mi-icon i-amber">📋</span>
           <span class="mi-text"><b>我的词库</b><small>批量粘贴导入自己的单词</small></span>
@@ -514,6 +519,11 @@
         <button class="mode-card" data-mode="word2pic" onclick="App.startQuiz('word2pic')"><div class="mode-icon">🎯</div><b>看词选图</b><span>英文 → 图片</span></button>
         <button class="mode-card" data-mode="cloze" onclick="App.startQuiz('cloze')"><div class="mode-icon">🧩</div><b>例句填空</b><span>句子 → 单词</span></button>
       </div>
+      <button class="rush-entry in-quiz vt-entry" onclick="App.go('vtest')">
+        <span class="re-icon">📏</span>
+        <span class="re-text"><b>词汇量测试</b><small>六难度分级抽样，估算你的词汇量</small></span>
+        <span class="re-go">去测 ›</span>
+      </button>
       <button class="rush-entry in-quiz" onclick="App.go('rush')">
         <span class="re-icon">⚡</span>
         <span class="re-text"><b>限时挑战</b><small>60 秒连击冲分</small></span>
@@ -533,6 +543,48 @@
         <div class="quiz-footer" id="quizFooter"></div>
       </div>
       <div class="quiz-result card" id="quizResult" style="display:none"></div>
+    </section>
+
+    <!-- ========== 词汇量测试 ========== -->
+    <section class="page" id="page-vtest">
+      <div class="page-head">
+        <h2>词汇量测试</h2>
+        <p class="muted">六难度分级抽样 · 估算你的词汇量</p>
+      </div>
+      <div class="card vt-intro" id="vtModes">
+        <div class="vt-cover">
+          <div class="vt-cover-emoji">📏</div>
+          <div class="vt-cover-txt">
+            <b>测测你的词汇量</b>
+            <span>18 道分级抽样题，约 2 分钟</span>
+          </div>
+        </div>
+        <div class="vt-features">
+          <div><i>🎯</i><span>由易到难 6 级自适应抽样</span></div>
+          <div><i>📊</i><span>估算词汇量 + 水平评级</span></div>
+          <div><i>📈</i><span>历次成绩画出进步曲线</span></div>
+        </div>
+        <div class="vt-best-line">历史最佳：<b id="vtBest">0</b> 词</div>
+        <button class="btn btn-primary vt-start" onclick="VTest.start()">开始测试 →</button>
+      </div>
+      <div class="quiz-body card" id="vtBody" style="display:none">
+        <div class="quiz-top">
+          <span class="quiz-badge" id="vtBadge">难度 1</span>
+          <span class="quiz-counter"><b id="vtIdx">1</b> / <span id="vtTotal">18</span></span>
+          <button class="btn btn-ghost btn-sm" onclick="VTest.quit()">结束</button>
+        </div>
+        <div class="quiz-progress"><div id="vtBar"></div></div>
+        <div class="quiz-question" id="vtQuestion"></div>
+        <div class="quiz-sub" id="vtSub"></div>
+        <div class="quiz-options" id="vtOptions"></div>
+        <div class="quiz-feedback" id="vtFeedback"></div>
+        <div class="quiz-footer" id="vtFooter"></div>
+      </div>
+      <div class="card vt-result" id="vtResult" style="display:none"></div>
+      <div class="card vt-history-card">
+        <div class="section-head"><h2>测试记录</h2><span class="section-note">最近 12 次</span></div>
+        <div id="vtHistory"></div>
+      </div>
     </section>
 
     <!-- ========== 错题本 / 已攻词 ========== -->
