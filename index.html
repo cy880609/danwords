@@ -42,8 +42,62 @@
   </header>
 
   <main class="main">
+    <!-- ========== 单词首页（图3 词云风格） ========== -->
+    <section class="page active" id="page-word">
+      <div class="wh-top">
+        <button class="wh-avatar" onclick="App.go('profile')"><span id="whAvatar">词</span></button>
+        <button class="wh-streak" onclick="App.go('stats')"><span class="wh-flame">🔥</span><b id="whStreak">0</b><span>天</span></button>
+        <button class="wh-alert" onclick="App.go('badge')" title="提醒">❗</button>
+        <button class="wh-coin" onclick="App.go('shop')">🪙 <b id="whCoins">0</b></button>
+        <button class="wh-bot" onclick="Recite.open()" title="AI 抽背">🤖</button>
+      </div>
+
+      <div class="wh-banner" id="whBanner" style="display:none">
+        <span class="wb-emoji">✨</span>
+        <span id="whBannerText">同义替换功能上线！阅读写作提分超实用</span>
+        <span class="wb-x" onclick="this.parentNode.style.display='none'">✕</span>
+      </div>
+
+      <div class="wh-float wh-left">
+        <button onclick="App.go('stats')"><span class="wf-ico">📋</span><b>任务</b></button>
+        <button onclick="App.go('together')"><span class="wf-ico">🏆</span><b>排行榜</b></button>
+      </div>
+      <div class="wh-float wh-right">
+        <button onclick="App.go('lookup')"><span class="wf-ico">🔍</span><b>查词</b></button>
+        <button onclick="App.go('book')"><span class="wf-ico">📖</span><b>单词本</b></button>
+        <button onclick="App.go('radio')"><span class="wf-ico">📚</span><b>阅读</b></button>
+        <button onclick="App.go('shop')"><span class="wf-ico">👑</span><b>会员</b></button>
+      </div>
+
+      <div class="wh-cloud" id="whCloud" onclick="App.go('lookup')" title="点词云查词"></div>
+
+      <button class="wh-old" onclick="App.go('home')">↩ 返回旧版</button>
+
+      <div class="wh-book">
+        <div class="wbk-head">
+          <span class="wbk-no" id="wbkNo">01</span>
+          <b id="wbkName">读写教程2</b>
+          <button class="wbk-more" onclick="App.go('shelf')">更多词书 +</button>
+          <button class="wbk-chart" onclick="App.go('stats')" title="学习统计">📈</button>
+        </div>
+        <div class="wbk-bar"><div id="wbkBar"></div></div>
+        <div class="wbk-count" onclick="App.go('unit')"><span id="wbkCount">0 / 0 词</span> ›</div>
+        <div class="wbk-actions">
+          <button class="wbk-new" onclick="App.startStudy()"><b>新学</b><small id="wbkNewN">0/10 组</small></button>
+          <button class="wbk-review" onclick="App.startReview()"><b>复习</b><small id="wbkDueN">0/3 组</small></button>
+        </div>
+      </div>
+
+      <div class="wh-shortcuts">
+        <button onclick="App.go('quiz')"><span>✏️</span>小测试</button>
+        <button onclick="App.go('arena')"><span>🎮</span>训练场</button>
+        <button onclick="App.go('vtest')"><span>📏</span>词汇量</button>
+        <button onclick="InstallGuide.open()"><span>📱</span>装到桌面</button>
+      </div>
+    </section>
+
     <!-- ========== 学习首页 ========== -->
-    <section class="page active" id="page-home">
+    <section class="page" id="page-home">
       <div class="install-tip" id="installTip" style="display:none">
         <span style="font-size:18px">📱</span>
         <span onclick="InstallGuide.open()" style="flex:1;cursor:pointer">添加到桌面，像 App 一样全屏使用</span>
@@ -313,6 +367,144 @@
       <div class="ul-foot">
         <button class="btn btn-ghost btn-sm" onclick="App.unitBack()">返回上一级</button>
         <button class="btn btn-primary btn-sm" onclick="App.studyUnitList()">学这一组</button>
+      </div>
+    </section>
+
+    <!-- ========== 训练场（游戏化练习矩阵） ========== -->
+    <section class="page" id="page-arena">
+      <div class="arena-top">
+        <button class="arena-back" onclick="App.go('home')">‹</button>
+        <div class="arena-title"><b>训练场</b><small>玩着玩着就记住了</small></div>
+        <div class="arena-coin" onclick="App.go('shop')">🪙 <b id="arenaCoins">0</b></div>
+      </div>
+
+      <div class="arena-pair">
+        <button class="arena-big" onclick="Recite.open()">
+          <span class="ab-ico ab-ai">🤖</span>
+          <span class="ab-txt"><b>AI 抽背</b><small>说给自己听，AI 帮你记</small></span>
+          <span class="ab-go">›</span>
+        </button>
+        <button class="arena-big" onclick="App.wrongDrill()">
+          <span class="ab-ico ab-wrong">📕</span>
+          <span class="ab-txt"><b>错题巩固</b><small id="arenaWrongN">0 词待攻克</small></span>
+          <span class="ab-go">›</span>
+        </button>
+      </div>
+
+      <div class="arena-sec">
+        <div class="as-head"><span class="as-bar"></span><b>单词小游戏</b><small id="arenaGameNote">铜板 🪙 · 学分 🎓</small></div>
+        <div class="game-grid">
+          <button class="game-card g-stand" onclick="Games.open('stand')"><span class="gc-emoji">🎯</span><span>一站到底</span><i id="gStandBest"></i></button>
+          <button class="game-card g-grab" onclick="Games.open('grab')"><span class="gc-emoji">⚡</span><span>抢词</span><i id="gGrabBest"></i></button>
+          <button class="game-card g-battle" onclick="Games.open('battle')"><span class="gc-emoji">⚔️</span><span>单词对战</span><i id="gBattleRec"></i></button>
+          <button class="game-card g-match" onclick="Games.open('match')"><span class="gc-emoji">🧩</span><span>消消练</span><i id="gMatchBest"></i></button>
+        </div>
+      </div>
+
+      <div class="arena-sec">
+        <div class="as-head"><span class="as-bar"></span><b>巩固练习</b><small>学分 🎓</small></div>
+        <div class="as-sub">专项训练</div>
+        <div class="chip-grid">
+          <button class="train-chip" onclick="App.startQuiz('en2cn')">单词选义</button>
+          <button class="train-chip" onclick="App.startQuiz('cn2en')">中文选义</button>
+          <button class="train-chip" onclick="App.startQuiz('spell')">单词拼写</button>
+          <button class="train-chip" onclick="App.startQuiz('listen')">听音选义</button>
+          <button class="train-chip" onclick="App.startQuiz('spell')">组合拼写</button>
+          <button class="train-chip" onclick="App.startQuiz('cloze')">填空拼写</button>
+          <button class="train-chip" onclick="App.startQuiz('cloze')">读词填空</button>
+        </div>
+        <div class="as-sub">快速训练</div>
+        <div class="chip-grid">
+          <button class="train-chip quick-chip" onclick="Recite.selfCheck()">单词自检</button>
+          <button class="train-chip quick-chip" onclick="App.startQuiz('listen')">单词速听</button>
+        </div>
+        <div class="as-sub">单词拓展</div>
+        <div class="chip-grid">
+          <button class="train-chip ext-chip" onclick="App.go('radio')">🎬 单词视频</button>
+        </div>
+      </div>
+
+      <div class="arena-sec">
+        <div class="as-head"><span class="as-bar"></span><b>更多挑战</b></div>
+        <div class="arena-more">
+          <button class="am-item" onclick="App.go('rush')"><span>⚡</span><b>限时挑战</b><small>60 秒连击冲分</small></button>
+          <button class="am-item" onclick="App.go('vtest')"><span>📈</span><b>词汇量测试</b><small>估算你的词汇量</small></button>
+          <button class="am-item" onclick="App.go('stats')"><span>📊</span><b>学习统计</b><small>看得见的进步</small></button>
+          <button class="am-item" onclick="App.go('badge')"><span>🏅</span><b>成就徽章</b><small>收集你的荣誉</small></button>
+        </div>
+      </div>
+
+      <!-- 游戏弹层 -->
+      <div class="game-layer" id="gameLayer" style="display:none">
+        <div class="gl-head">
+          <button class="gl-close" onclick="Games.close()">✕</button>
+          <b id="glTitle">游戏</b>
+          <span id="glScore">0</span>
+        </div>
+        <div class="gl-body" id="glBody"></div>
+        <div class="gl-foot" id="glFoot"></div>
+      </div>
+    </section>
+
+    <!-- ========== 查词 ========== -->
+    <section class="page" id="page-lookup">
+      <div class="lookup-head">
+        <button class="lookup-cam" id="lookupCamBtn" onclick="Lookup.camera()" title="拍照查词">📷</button>
+        <div class="lookup-search">
+          <span>🔍</span>
+          <input id="lookupInput" type="search" placeholder="请输入要查询的英文…" autocomplete="off" oninput="Lookup.input()" onkeydown="if(event.key==='Enter')Lookup.submit()">
+          <button class="lookup-clear" id="lookupClear" onclick="Lookup.clear()" style="display:none">✕</button>
+        </div>
+        <button class="lookup-cancel" onclick="Lookup.cancel()">取消</button>
+      </div>
+      <div id="lookupCameraBox" class="lookup-camera" style="display:none">
+        <video id="lookupVideo" autoplay playsinline muted></video>
+        <div class="lc-actions">
+          <button class="btn btn-ghost btn-sm" onclick="Lookup.closeCamera()">关闭相机</button>
+          <button class="btn btn-primary btn-sm" onclick="Lookup.snap()">拍照识别</button>
+        </div>
+        <p class="muted" id="lookupCamTip" style="font-size:12px;text-align:center;padding:8px"></p>
+      </div>
+      <div id="lookupResult" class="lookup-result" style="display:none"></div>
+      <div class="lookup-history">
+        <div class="lh-head"><b>查词历史</b><button onclick="Lookup.clearHistory()">清空</button></div>
+        <div id="lookupList"></div>
+      </div>
+    </section>
+
+    <!-- ========== 一起背 ========== -->
+    <section class="page" id="page-together">
+      <div class="page-head">
+        <h1>一起背</h1>
+        <p class="muted">一个人背词很孤单？拉上同桌一起冲</p>
+      </div>
+      <div class="tg-hero">
+        <span class="tg-emoji">👥</span>
+        <div><b>组队打卡，互相监督</b><small>和同桌比一比，谁背得更多</small></div>
+      </div>
+      <div class="tg-cards">
+        <button class="tg-card" onclick="App.go('stats')"><span>📊</span><b>我的进度</b><small id="tgMy">0 词已掌握</small></button>
+        <button class="tg-card" onclick="App.go('badge')"><span>🏅</span><b>成就榜</b><small id="tgBadge">0 枚徽章</small></button>
+      </div>
+      <div class="card tg-partner">
+        <div class="section-head"><h2>模拟同桌</h2><span class="section-note">本地示例数据</span></div>
+        <div id="tgLeaderboard"></div>
+        <p class="muted" style="font-size:12px;margin-top:10px">注：单机版使用示例同桌做激励对比，学习记录只保存在你自己的设备上。</p>
+      </div>
+      <button class="btn btn-primary tg-share" onclick="ShareCard.open()">📤 分享我的成绩卡</button>
+    </section>
+
+    <!-- ========== 铜板购 ========== -->
+    <section class="page" id="page-shop">
+      <div class="shop-head">
+        <div><h1>铜板购</h1><p class="muted">学习赚铜板，兑换小奖励</p></div>
+        <div class="shop-wallet">🪙 <b id="shopCoins">0</b></div>
+      </div>
+      <div class="shop-tip">每答对 1 题 +3 铜板，完成每日目标再 +20</div>
+      <div class="shop-grid" id="shopGrid"></div>
+      <div class="card shop-owned">
+        <div class="section-head"><h2>我的装扮</h2><span class="section-note" id="shopOwnedN">0 件</span></div>
+        <div id="shopOwnedList"></div>
       </div>
     </section>
 
@@ -813,22 +1005,26 @@
   </main>
 
   <!-- 底部导航 -->
-  <nav class="tabbar">
+  <nav class="tabbar tabbar-5">
+    <button data-page="word" class="active" onclick="App.go('word')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"/><path d="M17 8h2a2 2 0 0 1 2 2v10h-4"/><path d="M8 8h6M8 12h6"/></svg>
+      <span>单词</span>
+    </button>
     <button data-page="home" onclick="App.go('home')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10a2 2 0 0 1 2 2v14a1.5 1.5 0 0 0-1.5-1.5h-5A1.5 1.5 0 0 1 4 17V5.5Z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H14a2 2 0 0 0-2 2v14a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 0 20 17V5.5Z"/></svg>
       <span>学习</span>
     </button>
-    <button data-page="review" onclick="App.go('review')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.6 5.9"/><path d="M20 4v7h-7"/></svg>
-      <span>复习</span>
+    <button data-page="arena" onclick="App.go('arena')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.1 4.3 4.7.7-3.4 3.3.8 4.7L12 13.9l-4.2 2.1.8-4.7L5.2 8l4.7-.7L12 3Z"/></svg>
+      <span>训练场</span>
     </button>
-    <button data-page="shelf" onclick="App.go('shelf')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"/><path d="M17 8h2a2 2 0 0 1 2 2v10h-4"/><path d="M8 8h6M8 12h6"/></svg>
-      <span>词书</span>
+    <button data-page="together" onclick="App.go('together')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20c.9-3 3.2-4.5 6-4.5s5.1 1.5 6 4.5"/><circle cx="17" cy="9" r="2.4"/><path d="M15 20c.4-2 1.6-3 3.2-3 1.4 0 2.5.8 2.8 2.4"/></svg>
+      <span>一起背</span>
     </button>
-    <button data-page="profile" onclick="App.go('profile')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/></svg>
-      <span>我的</span>
+    <button data-page="shop" onclick="App.go('shop')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16l-1.2 10a2 2 0 0 1-2 1.8H7.2a2 2 0 0 1-2-1.8L4 9Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg>
+      <span>铜板购</span>
     </button>
   </nav>
 

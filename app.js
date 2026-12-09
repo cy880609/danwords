@@ -34,7 +34,13 @@ const defaultState = () => ({
   // 考试计划：{ name, examDate, total, goalSynced }
   plan: { name: '', examDate: '', total: 0, goalSynced: false },
   // 词汇量测试记录
-  vtest: { history: [], best: 0, last: 0 }
+  vtest: { history: [], best: 0, last: 0 },
+  // 查词历史：{ word, at }
+  lookup: [],
+  // 小游戏记录：一站到底最高关、抢词最高分、对战战绩、消消练最佳
+  games: { stand: 0, grab: 0, battle: { win: 0, lose: 0 }, match: 0 },
+  // 铜板购：已兑换的装扮 id -> 时间戳
+  shop: {}
 });
 
 let state = load();
@@ -65,6 +71,10 @@ function load(){
     s.plan = Object.assign({ name:'', examDate:'', total:0, goalSynced:false }, s.plan||{});
     s.vtest = Object.assign({ history:[], best:0, last:0 }, s.vtest||{});
     if(!Array.isArray(s.vtest.history)) s.vtest.history=[];
+    s.lookup = Array.isArray(s.lookup) ? s.lookup : [];
+    s.games = Object.assign({ stand:0, grab:0, battle:{win:0,lose:0}, match:0 }, s.games||{});
+    s.games.battle = Object.assign({win:0,lose:0}, s.games.battle||{});
+    s.shop = s.shop || {};
     return s;
   }catch(e){ return defaultState(); }
 }
@@ -1482,10 +1492,16 @@ const App = {
     document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
     el.classList.add('active');
     const tabMap={home:'home',study:'home',quiz:'home',review:'review',shelf:'shelf',book:'shelf',mine:'shelf',unit:'shelf',
-      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home',stats:'profile',radio:'home',vtest:'profile'};
+      profile:'profile',settings:'profile',sync:'profile',content:'profile',wrong:'home',badge:'profile',rush:'home',stats:'profile',radio:'home',vtest:'profile',
+      word:'word',lookup:'lookup',arena:'arena',together:'together',shop:'shop'};
     const cur=tabMap[page]||'';
     document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('active', b.dataset.page===cur));
+    if(page==='word') this.renderWordHome();
     if(page==='home') this.renderHome();
+    if(page==='lookup') Lookup.render();
+    if(page==='arena') this.renderArena();
+    if(page==='together') this.renderTogether();
+    if(page==='shop') Shop.render();
     if(page==='review') this.renderReview();
     if(page==='shelf') this.renderShelf();
     if(page==='unit') this.renderUnitList();
@@ -1521,6 +1537,9 @@ const App = {
     if(meta) meta.setAttribute('content',dark?'#0E1420':'#3D7EFF');
     const b=document.getElementById('themeToggle');
     if(b) b.textContent = mode==='dark'?'🌙':(mode==='light'?'☀️':'🌗');
+    // 恢复铜板购兑换的皮肤
+    const skin=state.shop&&(state.shop.theme_violet?'theme_violet':(state.shop.theme_green?'theme_green':''));
+    document.documentElement.dataset.skin=skin||'';
     return dark;
   },
   cycleTheme(){
@@ -3709,6 +3728,423 @@ const VTest = {
   }
 };
 
+/* ==================== 词云首页 / 训练场 / 一起背 ==================== */
+Object.assign(App, {
+  renderWordHome(){
+    const aw=activeWords(), today=getToday(), goal=state.settings.dailyGoal;
+    const learned=today.learned||0, due=dueWords().length;
+    const mastered=aw.filter(w=>isMastered(w)).length;
+    const streak=this.calcStreak();
+    const set=(id,v)=>{const e=document.getElementById(id); if(e) e.textContent=v;};
+    set('whStreak',streak); set('whCoins',state.coins);
+    set('wbkNo', String(Math.max(1,state.settings.units.length?1:1)).padStart(2,'0'));
+    set('wbkName','读写教程2');
+    set('wbkCount',mastered+' / '+aw.length+' 词');
+    const bar=document.getElementById('wbkBar'); if(bar) bar.style.width=Math.round(aw.length?mastered/aw.length*100:0)+'%';
+    set('wbkNewN',Math.max(0,goal-learned)+'/'+goal+' 组');
+    set('wbkDueN',due+'/3 组');
+    set('whAvatar',(state.settings.nickname||'词').charAt(0));
+    this.renderWordCloud();
+  },
+  renderWordCloud(){
+    const box=document.getElementById('whCloud'); if(!box) return;
+    const pool=activeWords().filter(w=>w&&w.word);
+    let list=sample(pool,14);
+    if(list.length<6) list=pool.slice(0,14);
+    if(!list.length){ box.innerHTML='<div class="wc-empty">先去词书添加单词吧</div>'; return; }
+    // 环形布局 + 轻微抖动，形成词云关系图
+    const cx=50, cy=50, R=34;
+    const nodes=list.map((w,i)=>{
+      const ang=(i/list.length)*Math.PI*2 - Math.PI/2;
+      const rr=R*(i%3===0?0.78:(i%3===1?1:0.9));
+      const x=cx+Math.cos(ang)*rr, y=cy+Math.sin(ang)*rr*0.82;
+      const sz=13+(w.word.length>7?0:2)+(i%4===0?3:0);
+      return {w,x,y,sz};
+    });
+    let lines='';
+    nodes.forEach((n,i)=>{
+      const a=nodes[(i+1)%nodes.length], b=nodes[(i+3)%nodes.length];
+      lines+='<line x1="'+n.x+'" y1="'+n.y+'" x2="'+a.x+'" y2="'+a.y+'"/>'+
+             '<line x1="'+n.x+'" y1="'+n.y+'" x2="'+b.x+'" y2="'+b.y+'"/>';
+    });
+    box.innerHTML='<svg viewBox="0 0 100 100" preserveAspectRatio="none" class="wc-lines">'+lines+'</svg>'+
+      nodes.map((n,i)=>'<button class="wc-node wc-n'+(i%5)+'" style="left:'+n.x+'%;top:'+n.y+'%;font-size:'+n.sz+'px;animation-delay:'+(i*0.13)+'s" onclick="event.stopPropagation();Detail.open(\''+escapeHtml(n.w.word)+'\')">'+escapeHtml(n.w.word)+'</button>').join('');
+  },
+  renderArena(){
+    const set=(id,v)=>{const e=document.getElementById(id); if(e) e.textContent=v;};
+    set('arenaCoins',state.coins);
+    set('arenaWrongN',this.wrongWords().length+' 词待攻克');
+    const g=state.games;
+    set('gStandBest',g.stand?('最高 '+g.stand+' 关'):'');
+    set('gGrabBest',g.grab?('最高 '+g.grab+' 分'):'');
+    set('gBattleRec',(g.battle.win+g.battle.lose)?(g.battle.win+'胜'+g.battle.lose+'负'):'');
+    set('gMatchBest',g.match?('最佳 '+g.match+' 秒'):'');
+  },
+  renderTogether(){
+    const set=(id,v)=>{const e=document.getElementById(id); if(e) e.textContent=v;};
+    set('tgMy',activeWords().filter(w=>isMastered(w)).length+' 词已掌握');
+    set('tgBadge',Object.keys(state.badges).length+' 枚徽章');
+    const mine=activeWords().filter(w=>isMastered(w)).length;
+    const peers=[{n:'小斩',v:Math.max(60,mine+47)},{n:'词霸君',v:Math.max(40,mine+21)},{n:'我',v:mine,me:true},{n:'背词鸭',v:Math.max(10,mine-12)},{n:'萌新',v:Math.max(3,mine-25)}];
+    peers.sort((a,b)=>b.v-a.v);
+    const box=document.getElementById('tgLeaderboard'); if(!box) return;
+    box.innerHTML=peers.map((p,i)=>'<div class="tg-row'+(p.me?' me':'')+'"><span class="tg-rank">'+(i+1)+'</span><span class="tg-name">'+escapeHtml(p.n)+'</span><span class="tg-v">'+p.v+' 词</span></div>').join('');
+  },
+  wrongDrill(){
+    const wrong=this.wrongWords();
+    if(!wrong.length){ this.toast('错题本是空的，先去学习吧'); return; }
+    this.startQuiz('en2cn', sample(wrong, Math.min(10,wrong.length)));
+  }
+});
+
+/* ---------- AI 抽背 / 自检 ---------- */
+const Recite = {
+  list: [], idx: 0, right: 0,
+  open(){
+    this.list=sample(activeWords(),10); this.idx=0; this.right=0;
+    if(this.list.length<4){ App.toast('词库不足，至少需要 4 个单词'); return; }
+    Games.show('AI 抽背');
+    this.card();
+  },
+  card(){
+    if(this.idx>=this.list.length){
+      App.toast('抽背完成：'+this.right+'/'+this.list.length+' 记住了');
+      const pct=this.list.length?Math.round(this.right/this.list.length*100):0;
+      Games.body('<div class="rc-done"><div class="rc-done-emoji">'+(pct>=80?'🎉':'💪')+'</div><b>记住 '+this.right+' / '+this.list.length+'</b><span>正确率 '+pct+'%</span></div>');
+      Games.foot('<button class="btn btn-primary" onclick="Recite.open()">再来一组</button><button class="btn btn-ghost" onclick="Games.close()">结束</button>');
+      return;
+    }
+    const w=this.list[this.idx]; speak(w.word);
+    Games.headScore((this.idx+1)+'/'+this.list.length);
+    Games.body('<div class="rc-card"><div class="rc-word">'+escapeHtml(w.word)+'</div><div class="rc-phon">'+escapeHtml(w.phonetic||'')+'</div>'+
+      '<div class="rc-mean" id="rcMean" style="display:none">'+escapeHtml(w.meaning||'')+'</div>'+
+      '<button class="btn btn-ghost btn-sm" onclick="Recite.reveal()">👀 看释义</button></div>'+
+      '<div class="rc-hint">先在心里说出意思，再点下面的按钮自评</div>');
+    Games.foot('<button class="rc-btn rc-no" onclick="Recite.rate(false)">😵 没记住</button><button class="rc-btn rc-yes" onclick="Recite.rate(true)">😎 记住了</button>');
+  },
+  reveal(){ const e=document.getElementById('rcMean'); if(e){e.style.display='block';e.parentNode.querySelector('button').style.display='none';} },
+  rate(ok){
+    const w=this.list[this.idx]; if(!w) return;
+    const p=ensureProg(w.word); p.seen++; p.last=Date.now();
+    if(ok){this.right++; p.correct++; p.level=Math.min(7,(p.level||0)+1); state.coins=App.coins()+3;}
+    else {p.level=Math.max(0,(p.level||0)-1); p.wrong=(p.wrong||0)+1;}
+    p.due=Date.now()+INTERVALS[Math.min(p.level,INTERVALS.length-1)]*DAY;
+    save(); this.idx++; App.updateChrome(); this.card();
+  },
+  selfCheck(){ this.open(); }
+};
+
+/* ---------- 四个小游戏 ---------- */
+const Games = {
+  type:'', score:0, idx:0, list:[], timer:null, left:0, combo:0,
+  // 通用外壳
+  show(title, html){
+    this.close();
+    const layer=document.getElementById('gameLayer'); if(!layer) return;
+    layer.style.display='block';
+    const t=document.getElementById('glTitle'); if(t) t.textContent=title;
+    this.body(html||''); this.foot('');
+  },
+  headScore(v){const e=document.getElementById('glScore'); if(e) e.textContent=v;},
+  body(html){const e=document.getElementById('glBody'); if(e) e.innerHTML=html;},
+  foot(html){const e=document.getElementById('glFoot'); if(e) e.innerHTML=html;},
+  close(){
+    clearInterval(this.timer); this.timer=null;
+    const layer=document.getElementById('gameLayer'); if(layer) layer.style.display='none';
+    this.active=false;
+  },
+  open(type){
+    this.type=type; this.score=0; this.idx=0; this.combo=0;
+    const src=activeWords();
+    if(src.length<8){ App.toast('词库不足，至少需要 8 个单词'); return; }
+    this.list=sample(src,20);
+    const titles={stand:'一站到底',grab:'抢词',battle:'单词对战',match:'消消练'};
+    this.show(titles[type]||'游戏','');
+    if(type==='stand') this.standStart();
+    else if(type==='grab') this.grabStart();
+    else if(type==='battle') this.battleStart();
+    else if(type==='match') this.matchStart();
+  },
+  // 生成四选一题：题干为单词，选项为中文
+  makeQ(){
+    const w=this.list[this.idx%this.list.length];
+    const head=x=>String(x.meaning||'').split('；')[0].trim();
+    const right=head(w);
+    const pool=shuffle(activeWords().filter(x=>x.word!==w.word));
+    const opts=[];
+    for(const x of pool){ const c=head(x); if(c&&c!==right&&opts.indexOf(c)<0) opts.push(c); if(opts.length>=3)break; }
+    const answers=sample([right].concat(opts));
+    return {w,right,answers};
+  },
+  // ---- 一站到底：连对闯关，答错结束 ----
+  standStart(){ this.score=0; this.idx=0; this.standQ(); },
+  standQ(){
+    const q=this.makeQ(); this._q=q;
+    speak(q.w.word);
+    this.headScore('第 '+(this.idx+1)+' 关');
+    this.body('<div class="gm-stand"><div class="gms-level">第 '+(this.idx+1)+' 关</div><div class="gms-word">'+escapeHtml(q.w.word)+'</div>'+
+      '<div class="gms-phon">'+escapeHtml(q.w.phonetic||'')+'</div><div class="gms-tip">选出正确的中文意思</div>'+
+      '<div class="gms-opts">'+q.answers.map((a,i)=>'<button class="gms-opt" data-v="'+escapeHtml(a)+'" onclick="Games.standPick(this)"><i>'+'ABCD'[i]+'</i>'+escapeHtml(a)+'</button>').join('')+'</div></div>');
+    this.foot('');
+  },
+  standPick(btn){
+    const q=this._q; if(!q||q.locked)return; q.locked=true;
+    const ok=btn.dataset.v===q.right;
+    document.querySelectorAll('#glBody .gms-opt').forEach(b=>{b.disabled=true;if(b.dataset.v===q.right)b.classList.add('right');});
+    if(ok){
+      this.score++; this.idx++; state.coins=App.coins()+3; save(); App.updateChrome();
+      if(this.score>(state.games.stand||0)){state.games.stand=this.score;save();}
+      speak(q.w.word);
+      this.headScore('第 '+(this.idx+1)+' 关');
+      setTimeout(()=>this.standQ(),650);
+    }else{
+      btn.classList.add('wrong');
+      Games.body(document.getElementById('glBody').innerHTML+'<div class="gm-over"><b>闯到第 '+(this.score+1)+' 关</b><span>'+escapeHtml(q.w.word)+'：'+escapeHtml(q.w.meaning||'')+'</span></div>');
+      Games.foot('<button class="btn btn-primary" onclick="Games.open(\'stand\')">再挑战</button><button class="btn btn-ghost" onclick="Games.close()">结束</button>');
+    }
+  },
+  // ---- 抢词：30 秒限时抢答 ----
+  grabStart(){ this.score=0; this.idx=0; this.combo=0; this.grabQ(); this.left=30;
+    this.headScore('⏱ '+this.left+'s · '+this.score+' 分');
+    this.timer=setInterval(()=>{
+      this.left--;
+      if(this.left<=0){ clearInterval(this.timer); this.timer=null; this.grabEnd(); return; }
+      this.headScore('⏱ '+this.left+'s · '+this.score+' 分');
+    },1000);
+  },
+  grabQ(){
+    const q=this.makeQ(); this._q=q; q.locked=false;
+    speak(q.w.word);
+    this.body('<div class="gm-grab"><div class="gg-word">'+escapeHtml(q.w.word)+'</div><div class="gg-hint">快选出中文意思 · 连对有加成</div>'+
+      '<div class="gg-opts">'+q.answers.map(a=>'<button class="gg-opt" data-v="'+escapeHtml(a)+'" onclick="Games.grabPick(this)">'+escapeHtml(a)+'</button>').join('')+'</div></div>');
+  },
+  grabPick(btn){
+    const q=this._q; if(!q||q.locked)return; q.locked=true;
+    const ok=btn.dataset.v===q.right;
+    if(ok){this.combo++; this.score+=10+Math.min(20,(this.combo-1)*5); state.coins=App.coins()+2; save(); App.updateChrome(); btn.classList.add('right');}
+    else{this.combo=0; btn.classList.add('wrong'); document.querySelectorAll('#glBody .gg-opt').forEach(b=>{if(b.dataset.v===q.right)b.classList.add('right');});}
+    setTimeout(()=>{ if(this.timer) this.grabQ(); }, ok?420:700);
+  },
+  grabEnd(){
+    if(this.score>(state.games.grab||0)){state.games.grab=this.score;save();}
+    this.body('<div class="gm-over"><div class="gm-over-emoji">⚡</div><b>得分 '+this.score+'</b><span>最高纪录 '+state.games.grab+' 分</span></div>');
+    this.foot('<button class="btn btn-primary" onclick="Games.open(\'grab\')">再来一局</button><button class="btn btn-ghost" onclick="Games.close()">结束</button>');
+  },
+  // ---- 单词对战：与模拟对手各答 5 题比正确率 ----
+  battleStart(){ this.score=0; this.idx=0; this.foe=0; this.battleQ(); },
+  battleQ(){
+    if(this.idx>=5){ this.battleEnd(); return; }
+    const q=this.makeQ(); this._q=q; q.locked=false;
+    speak(q.w.word);
+    this.headScore('我 '+this.score+' : '+this.foe+' 对手');
+    this.body('<div class="gm-battle"><div class="gb-vs">第 '+(this.idx+1)+'/5 回合</div><div class="gb-word">'+escapeHtml(q.w.word)+'</div>'+
+      '<div class="gb-opts">'+q.answers.map(a=>'<button class="gb-opt" data-v="'+escapeHtml(a)+'" onclick="Games.battlePick(this)">'+escapeHtml(a)+'</button>').join('')+'</div></div>');
+    this.foot('');
+  },
+  battlePick(btn){
+    const q=this._q; if(!q||q.locked)return; q.locked=true;
+    const ok=btn.dataset.v===q.right;
+    if(ok){this.score++; state.coins=App.coins()+3; save(); App.updateChrome(); btn.classList.add('right');}
+    else{btn.classList.add('wrong'); document.querySelectorAll('#glBody .gb-opt').forEach(b=>{if(b.dataset.v===q.right)b.classList.add('right');});}
+    // 对手有 70% 概率答对
+    if(Math.random()<0.7) this.foe++;
+    this.idx++;
+    this.headScore('我 '+this.score+' : '+this.foe+' 对手');
+    setTimeout(()=>this.battleQ(),700);
+  },
+  battleEnd(){
+    const win=this.score>this.foe, tie=this.score===this.foe;
+    if(win) state.games.battle.win++; else if(!tie) state.games.battle.lose++;
+    save(); App.renderArena();
+    this.body('<div class="gm-over"><div class="gm-over-emoji">'+(win?'🏆':(tie?'🤝':'😅'))+'</div><b>'+(win?'你赢了！':(tie?'平局':'再来一局'))+'</b><span>我 '+this.score+' : '+this.foe+' 对手</span></div>');
+    this.foot('<button class="btn btn-primary" onclick="Games.open(\'battle\')">再战</button><button class="btn btn-ghost" onclick="Games.close()">结束</button>');
+  },
+  // ---- 消消练：8 个词 + 8 个释义配对 ----
+  matchStart(){
+    this.pairs=sample(activeWords(),6).filter(w=>{const d=Dict.get(w.word);return !!(d&&d.pic);});
+    if(this.pairs.length<4) this.pairs=sample(activeWords(),6);
+    this.matchPicked=[]; this.matchDone=0; this.matchMoves=0;
+    this.startTs=Date.now();
+    const head=x=>String(x.meaning||'').split('；')[0].trim();
+    const words=shuffle(this.pairs.map(w=>({k:w.word,t:w.word,type:'w'})));
+    const means=shuffle(this.pairs.map(w=>({k:w.word,t:head(w),type:'m'})));
+    this.tiles=shuffle(words.concat(means));
+    this.headScore('0 对');
+    this.body('<div class="gm-match-tip">点一个单词，再点它的中文意思，全部配对成功即通关</div><div class="gm-match">'+
+      this.tiles.map((t,i)=>'<button class="gm-tile'+(t.type==='w'?' tw':' tm')+'" data-i="'+i+'" onclick="Games.matchPick(this)">'+escapeHtml(t.t)+'</button>').join('')+'</div>');
+    this.foot('<button class="btn btn-ghost btn-sm" onclick="Games.open(\'match\')">换一批</button>');
+  },
+  matchPick(btn){
+    const i=Number(btn.dataset.i), t=this.tiles[i];
+    if(btn.classList.contains('gone')||btn.classList.contains('sel')||this.matchLocked)return;
+    btn.classList.add('sel'); this.matchPicked.push({i,btn,t});
+    if(this.matchPicked.length<2)return;
+    this.matchLocked=true; this.matchMoves++;
+    const [a,b]=this.matchPicked; this.matchPicked=[];
+    if(a.t.k===b.t.k&&a.t.type!==b.t.type){
+      setTimeout(()=>{a.btn.classList.add('gone');b.btn.classList.add('gone');this.matchDone++;this.headScore(this.matchDone+' 对');
+        if(this.matchDone===this.pairs.length)this.matchEnd(); this.matchLocked=false;},260);
+    }else{
+      setTimeout(()=>{a.btn.classList.remove('sel');b.btn.classList.remove('sel');this.matchLocked=false;},600);
+    }
+  },
+  matchEnd(){
+    const secs=Math.max(1,Math.round((Date.now()-this.startTs)/1000));
+    const prev=state.games.match||0;
+    if(!prev||secs<prev){state.games.match=secs;save();}
+    const gain=20; state.coins=App.coins()+gain; save(); App.updateChrome();
+    this.body('<div class="gm-over"><div class="gm-over-emoji">🧩</div><b>全部配对成功！</b><span>用时 '+secs+' 秒 · '+this.matchMoves+' 步 · +'+gain+' 铜板</span></div>');
+    this.foot('<button class="btn btn-primary" onclick="Games.open(\'match\')">再来一局</button><button class="btn btn-ghost" onclick="Games.close()">结束</button>');
+  }
+};
+
+/* ==================== 查词 ==================== */
+const Lookup = {
+  stream:null,
+  render(){
+    this.renderHistory();
+    const inp=document.getElementById('lookupInput'); if(inp) inp.value=this.q||'';
+    const rs=document.getElementById('lookupResult'); if(rs&&!this.q) rs.style.display='none';
+  },
+  input(){
+    this.q=(document.getElementById('lookupInput')||{}).value||'';
+    const cl=document.getElementById('lookupClear'); if(cl) cl.style.display=this.q?'block':'none';
+    if(!this.q.trim()){ const rs=document.getElementById('lookupResult'); if(rs) rs.style.display='none'; return; }
+    const q=this.q.trim().toLowerCase();
+    const hits=visibleWords().filter(w=>w.word.toLowerCase().indexOf(q)>=0||String(w.meaning||'').indexOf(q)>=0).slice(0,12);
+    this.showResults(hits,q);
+  },
+  submit(){
+    const q=(this.q||'').trim(); if(!q)return;
+    this.addHistory(q);
+    this.input();
+  },
+  clear(){
+    const inp=document.getElementById('lookupInput'); if(inp) inp.value='';
+    this.q=''; const cl=document.getElementById('lookupClear'); if(cl) cl.style.display='none';
+    const rs=document.getElementById('lookupResult'); if(rs) rs.style.display='none';
+  },
+  cancel(){ this.clear(); App.go('word'); },
+  showResults(hits,q){
+    const rs=document.getElementById('lookupResult'); if(!rs)return;
+    if(!hits.length){
+      // 本地没找到：尝试在线词典补全后展示
+      rs.style.display='block';
+      rs.innerHTML='<div class="lr-empty">词库里没有「'+escapeHtml(q)+'」，正在联网查询…</div>';
+      Dict.fetch(q,()=>{ const d=Dict.get(q); if(!d){ rs.innerHTML='<div class="lr-empty">没有找到这个词，换个词试试</div>'; return; }
+        rs.innerHTML=this.row({word:q,meaning:(d.ee&&d.ee[0]&&d.ee[0].tran)||d.etym||'（查看完整释义）',phonetic:d.usphone||d.ukphone||''});
+      });
+      return;
+    }
+    rs.style.display='block';
+    const online='<button class="lr-online" onclick="Lookup.online(\''+escapeHtml(q)+'\')">🌐 联网查「'+escapeHtml(q)+'」的完整释义与例句</button>';
+    rs.innerHTML=hits.map(w=>this.row(w)).join('')+online;
+  },
+  online(q){
+    const rs=document.getElementById('lookupResult'); if(!rs)return;
+    rs.innerHTML='<div class="lr-empty">正在联网查询「'+escapeHtml(q)+'」…</div>';
+    Dict.fetch(q,()=>{
+      const d=Dict.get(q);
+      if(!d){ rs.innerHTML='<div class="lr-empty">没有找到这个词，换个词试试</div>'; return; }
+      const mean=(d.sentences&&d.sentences[0]&&d.sentences[0].cn)||
+        (d.ee&&d.ee[0]&&(d.ee[0].defs||[]).join('; '))||
+        (d.etym?String(d.etym).slice(0,80):'点击查看完整释义');
+      rs.innerHTML='<div class="lr-online-card"><div class="lr-word">'+escapeHtml(q)+'<span class="lr-phon">'+escapeHtml(d.usphone||d.ukphone||'')+'</span></div>'+
+        '<div class="lr-mean">'+escapeHtml(String(mean).slice(0,100))+'</div>'+
+        '<button class="btn btn-primary btn-sm" onclick="Detail.open(\''+escapeHtml(q)+'\')">查看完整释义 · 例句 · 词根 · 拓展</button></div>';
+      this.addHistory(q);
+    });
+  },
+  row(w){
+    return '<button class="lr-row" onclick="Lookup.openWord(\''+escapeHtml(w.word)+'\')"><div class="lr-word">'+escapeHtml(w.word)+'<span>'+escapeHtml(w.phonetic||'')+'</span></div><div class="lr-mean">'+escapeHtml(String(w.meaning||'').slice(0,60))+'</div></button>';
+  },
+  openWord(word){
+    this.addHistory(word);
+    Detail.open(word);
+  },
+  addHistory(word){
+    if(!word)return;
+    const list=(state.lookup||[]).filter(x=>x&&x.word.toLowerCase()!==word.toLowerCase());
+    list.unshift({word,at:Date.now()});
+    state.lookup=list.slice(0,40); save(); this.renderHistory();
+  },
+  renderHistory(){
+    const box=document.getElementById('lookupList'); if(!box)return;
+    const list=state.lookup||[];
+    if(!list.length){ box.innerHTML='<div class="lh-empty">查过的词会出现在这里</div>'; return; }
+    const byWord={}; visibleWords().forEach(w=>byWord[w.word.toLowerCase()]=w);
+    box.innerHTML=list.map(x=>{
+      const w=byWord[String(x.word).toLowerCase()];
+      const ph=w?(w.phonetic||''):(Dict.get(x.word)||{}).usphone||'';
+      const mean=w?(w.meaning||''):'点击查看详细释义';
+      return '<button class="lh-row" onclick="Lookup.openWord(\''+escapeHtml(x.word)+'\')"><div><b>'+escapeHtml(x.word)+'</b><span>'+escapeHtml(ph)+'</span></div><p>'+escapeHtml(String(mean).slice(0,48))+'</p></button>';
+    }).join('');
+  },
+  clearHistory(){ if(!confirm('确定清空查词历史吗？'))return; state.lookup=[]; save(); this.renderHistory(); App.toast('已清空查词历史'); },
+  camera(){
+    const box=document.getElementById('lookupCameraBox'); if(!box)return;
+    box.style.display='block';
+    const tip=document.getElementById('lookupCamTip'); if(tip) tip.textContent='正在打开相机…';
+    if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+      navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(s=>{
+        this.stream=s; const v=document.getElementById('lookupVideo'); if(v){v.srcObject=s;v.play();}
+        if(tip) tip.textContent='对准单词拍照，然后在上方输入框确认或修正';
+      }).catch(()=>{ if(tip) tip.textContent='无法访问相机，请直接在上方输入单词'; });
+    }else if(tip){ tip.textContent='当前环境不支持相机，请直接在上方输入单词'; }
+  },
+  closeCamera(){
+    if(this.stream){ this.stream.getTracks().forEach(t=>t.stop()); this.stream=null; }
+    const box=document.getElementById('lookupCameraBox'); if(box) box.style.display='none';
+  },
+  snap(){
+    const v=document.getElementById('lookupVideo'); if(!v)return;
+    try{
+      const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight;
+      c.getContext('2d').drawImage(v,0,0);
+      const url=c.toDataURL('image/png');
+      window.open(url,'_blank');
+      App.toast('已拍照，请在输入框输入图中单词');
+    }catch(e){ App.toast('拍照失败，请手动输入'); }
+  }
+};
+
+/* ==================== 铜板购 ==================== */
+const Shop = {
+  items:[
+    {id:'theme_violet',name:'星紫皮肤',emoji:'💜',price:80,desc:'全局切换到星空紫主题'},
+    {id:'theme_green',name:'青竹皮肤',emoji:'💚',price:80,desc:'清爽护眼的青竹绿主题'},
+    {id:'avatar_crown',name:'皇冠头像框',emoji:'👑',price:120,desc:'我的页头像戴上皇冠'},
+    {id:'card_gold',name:'金色词卡',emoji:'🃏',price:150,desc:'学习卡片升级金色描边'},
+    {id:'emoji_pack',name:'表情包',emoji:'😀',price:60,desc:'解锁一组学习表情'},
+    {id:'name_badge',name:'专属称号',emoji:'🏷️',price:200,desc:'昵称后显示「词破达人」'}
+  ],
+  render(){
+    const set=(id,v)=>{const e=document.getElementById(id); if(e) e.textContent=v;};
+    set('shopCoins',state.coins);
+    const owned=state.shop||{};
+    const grid=document.getElementById('shopGrid');
+    if(grid) grid.innerHTML=this.items.map(it=>{
+      const has=!!owned[it.id];
+      return '<div class="shop-card'+(has?' owned':'')+'"><div class="sc-emoji">'+it.emoji+'</div><b>'+it.name+'</b><small>'+it.desc+'</small>'+
+        (has?'<span class="sc-owned">已拥有</span>':'<button class="sc-buy" onclick="Shop.buy(\''+it.id+'\')">🪙 '+it.price+'</button>')+'</div>';
+    }).join('');
+    const keys=Object.keys(owned);
+    set('shopOwnedN',keys.length+' 件');
+    const ol=document.getElementById('shopOwnedList');
+    if(ol) ol.innerHTML=keys.length?keys.map(id=>{const it=this.items.find(x=>x.id===id);return '<span class="so-chip">'+(it?it.emoji+' '+it.name:id)+'</span>';}).join(''):'<span class="muted" style="font-size:12px">还没有兑换任何装扮</span>';
+  },
+  buy(id){
+    const it=this.items.find(x=>x.id===id); if(!it)return;
+    if(state.shop[id]){ App.toast('已经拥有啦'); return; }
+    if(state.coins<it.price){ App.toast('铜板不够，继续学习赚铜板吧'); return; }
+    state.coins-=it.price; state.shop[id]=Date.now(); save(); App.updateChrome(); this.render();
+    if(id==='theme_violet'||id==='theme_green'){
+      document.documentElement.dataset.skin=id;
+      App.toast('已兑换并启用 '+it.name);
+    }else App.toast('兑换成功：'+it.name);
+  }
+};
+
 /* ==================== 初始化 ==================== */
 Dict.load();
 App.applyTheme();
@@ -3719,6 +4155,7 @@ if(window.matchMedia){
     });
   }catch(e){}
 }
+App.renderWordHome();
 App.renderHome();
 App.renderSettings();
 Sync.init();
