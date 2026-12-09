@@ -349,7 +349,7 @@ const Detail = {
     p.seen=(p.seen||0)+1; p.level=7; p.due=Date.now()+INTERVALS[7]*DAY; p.last=Date.now();
     const t=getToday(); t.learned=(t.learned||0)+1;
     state.coins=(state.coins||0)+3; save(); App.updateChrome();
-    App.toast('已破！明天起不再出现');
+    App.toast('已掌握！明天起不再出现');
     this.close();
     if(document.getElementById('page-book').classList.contains('active')) App.renderBook();
     if(document.getElementById('page-shelf').classList.contains('active')) App.renderShelf();
@@ -628,7 +628,7 @@ const ShareCard = {
     const days=Object.values(state.history).filter(h=>(h.learned||0)>0||(h.quiz||0)>0).length;
     const t=getToday();
     const cols=[
-      {v:String(mastered), l:'已破单词'},
+      {v:String(mastered), l:'已掌握单词'},
       {v:String(days), l:'学习天数'},
       {v:String(t.learned||0), l:'今日已学'}
     ];
@@ -885,7 +885,7 @@ const Daily = {
     const p=getProg(w.word);
     if(isMastered(w.word)){
       const b=document.getElementById('dwChop');
-      if(b){ b.textContent='已破 ✓'; b.classList.add('done'); b.disabled=true; }
+      if(b){ b.textContent='已掌握 ✓'; b.classList.add('done'); b.disabled=true; }
     }
     Dict.fetch(w.word, rec=>{
       const el=document.getElementById('dwSent');
@@ -1906,7 +1906,7 @@ const App = {
     const meta=document.getElementById('shelfMeta');
     if(meta) meta.textContent=visibleWords().length+' 词 · '+UNIT_NAMES.length+' 个单元';
     const bar=document.getElementById('shelfBar'); if(bar) bar.style.width=pct+'%';
-    const p1=document.getElementById('shelfPct'); if(p1) p1.textContent='已破 '+pct+'%';
+    const p1=document.getElementById('shelfPct'); if(p1) p1.textContent='已掌握 '+pct+'%';
     const p2=document.getElementById('shelfLeft'); if(p2) p2.textContent='剩余 '+(aw.length-mastered)+' 词';
     const box=document.getElementById('unitList');
     if(box){
@@ -1921,7 +1921,7 @@ const App = {
             '<div class="unit-badge">U'+(i+1)+'</div>'+
             '<div class="unit-main">'+
               '<div class="unit-name">'+escapeHtml(u)+'</div>'+
-              '<div class="unit-sub">'+list.length+' 词 · 已破 '+m+' · 点开看全部单词</div>'+
+              '<div class="unit-sub">'+list.length+' 词 · 已掌握 '+m+' · 点开看全部单词</div>'+
               '<div class="unit-prog"><div style="width:'+up+'%"></div></div>'+
             '</div>'+
             '<span class="unit-chev" onclick="event.stopPropagation();App.toggleUnit(\''+escapeHtml(u)+'\')">'+(open?'▾':'▸')+'</span>'+
