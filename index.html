@@ -844,34 +844,33 @@
     <!-- ========== 同步 ========== -->
     <section class="page" id="page-sync">
       <div class="page-head">
-        <h2>跨设备同步</h2>
-        <p class="muted">设一个专属同步码，手机 / 电脑进度自动跟随</p>
+        <h2>云同步</h2>
+        <p class="muted">登录 WorkBuddy 账号，学习进度与词库在所有设备自动跟随</p>
       </div>
 
       <div class="card sync-card" id="syncLoggedOut">
-        <div class="sync-illustration">🔑</div>
-        <h3>输入同步码开启同步</h3>
-        <p class="muted">设置一个只有你知道的同步码（4-64 位字母、数字或中文）。在另一台设备输入<b>同一个同步码</b>，学习进度就能接上。</p>
+        <div class="sync-illustration">☁️</div>
+        <h3>登录后自动同步</h3>
+        <p class="muted">学习进度、收藏、成就、我的词库都会安全保存在你的云账号下。换手机、换电脑，登录同一个账号即可无缝接续。</p>
         <div class="login-form">
-          <input type="text" id="syncCodeInput" class="search-input" placeholder="例如：mywords2026" maxlength="64" autocomplete="off">
-          <button class="btn btn-primary" id="syncLoginBtn" onclick="Sync.login()">启用同步</button>
+          <button class="btn btn-primary" id="syncLoginBtn" onclick="Cloud.signIn()">使用 WorkBuddy 登录</button>
         </div>
         <div class="login-msg" id="syncMsg"></div>
-        <div class="sync-note">🔒 同步码经过加密存储，明文不会保存在服务器。请勿使用过于简单的码。</div>
+        <div class="sync-note">🔒 你的数据按账号隔离，其他设备需登录同一账号才能查看。</div>
       </div>
 
       <div class="card sync-card" id="syncLoggedIn" style="display:none">
         <div class="sync-illustration">✅</div>
-        <h3>同步已开启</h3>
+        <h3 id="syncWelcome">云端已连接</h3>
         <p class="muted">你的学习进度会在每次学习后自动保存到云端。</p>
-        <div class="sync-code-display">同步码：<b id="syncCodeShow"></b></div>
+        <div class="sync-code-display">账号：<b id="syncCodeShow">已登录</b></div>
         <div class="sync-status" id="syncStatus"></div>
         <div class="sync-actions">
           <button class="btn btn-primary" onclick="Sync.upload()">⬆️ 上传本机进度</button>
           <button class="btn btn-ghost" onclick="Sync.download()">⬇️ 下载云端进度</button>
         </div>
-        <div class="sync-tip">换设备前想保存最新记录：点「上传本机进度」。<br>新设备上：输入同一同步码 → 点「下载云端进度」即可接续。</div>
-        <button class="btn btn-danger btn-sm" onclick="Sync.logout()">关闭同步</button>
+        <div class="sync-tip">换设备前想保存最新记录：点「上传本机进度」。<br>新设备上：登录同一账号 → 点「下载云端进度」即可接续。</div>
+        <button class="btn btn-danger btn-sm" onclick="Sync.logout()">退出登录</button>
       </div>
     </section>
 
@@ -1115,6 +1114,8 @@
 
 <script src="data.js"></script>
 <script src="dict-data.js"></script>
+<script src="cloud-sdk.js"></script>
+<script src="cloud.js"></script>
 <script src="app.js"></script>
 <script>
 if ('serviceWorker' in navigator) {

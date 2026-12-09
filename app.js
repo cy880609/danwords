@@ -80,7 +80,7 @@ function load(){
 }
 function save(){
   localStorage.setItem(LS_KEY, JSON.stringify(state));
-  if(Sync.code){ clearTimeout(save._t); save._t=setTimeout(()=>Sync.upload(true),1500); }
+  if(Sync.logged){ clearTimeout(save._t); save._t=setTimeout(()=>Sync.upload(true),1500); }
 }
 // 重新计算可见词表（共享词库 + 我的词库）
 function refreshWords(){
@@ -2168,7 +2168,7 @@ const App = {
     const sub=document.getElementById('profileSub');
     if(sub) sub.textContent=getToday().learned>0?('今天已学 '+getToday().learned+' 词，继续保持'):'今天还没开始学习';
     const ms=document.getElementById('miSync');
-    if(ms) ms.textContent=Sync.code?('已连接 · '+Sync.code):'未开启 · 手机电脑进度接续';
+    if(ms) ms.textContent=Sync.logged?('已连接 · 自动同步'):'未登录 · 点击登录开启';
     const got=Badge.unlocked().length;
     const mb=document.getElementById('miBadge');
     if(mb){
@@ -2785,10 +2785,8 @@ const App = {
   }
 };
 
-/* ==================== 跨设备同步（云端接口 + 同步码） ==================== */
-const SYNC_CODE_KEY = 'danwords_sync_code';
-const SYNC_API = 'api/sync';   // 同源相对路径，自动适配任意域名
-// 发布平台可能要求链接带 sharecode 才能访问接口，自动从当前地址继承
+/* ==================== 云同步（WorkBuddy 账号 + 云数据库） ==================== */
+// withShare 仍供词典代理等旧接口使用
 function withShare(url){
   const sc = new URLSearchParams(location.search).get('sharecode');
   if(!sc) return url;
@@ -2796,9 +2794,9 @@ function withShare(url){
 }
 
 const Sync = {
-  code: localStorage.getItem(SYNC_CODE_KEY) || '',
   busy: false,
   lastSync: 0,
+  get logged(){ return !!(Cloud.session && Cloud.ready); },
 
   chip(status, text){
     const c=document.getElementById('syncChip');
@@ -2806,7 +2804,7 @@ const Sync = {
     if(!c)return;
     c.className='sync-chip'+(status?' '+status:'');
     if(i)i.textContent = status==='synced'?'✅':status==='error'?'⚠️':status==='busy'?'🔄':'☁️';
-    if(t)t.textContent = text || (this.code?'已同步':'同步');
+    if(t)t.textContent = text || (this.logged?'已同步':'云同步');
   },
   msg(text, ok){
     const el=document.getElementById('syncMsg');
@@ -2820,69 +2818,26 @@ const Sync = {
   render(){
     const logged=document.getElementById('syncLoggedIn');
     const out=document.getElementById('syncLoggedOut');
+    const mi=document.getElementById('miSync');
+    if(mi) mi.textContent = this.logged ? '已连接 · 进度自动上云' : '未登录 · 点击登录开启';
     if(!logged||!out)return;
-    if(this.code){
+    if(this.logged){
       logged.style.display='block'; out.style.display='none';
-      document.getElementById('syncCodeShow').textContent=this.code;
+      const u=Cloud.user();
+      const w=document.getElementById('syncWelcome'); if(w) w.textContent='你好，'+(u?u.name:'学习者');
+      const c=document.getElementById('syncCodeShow'); if(c) c.textContent=u?u.name:'已登录';
       this.chip('synced');
-      this.status(this.lastSync ? ('最近同步：'+new Date(this.lastSync).toLocaleString()) : '已连接云端，学习中会自动保存');
+      this.status(this.lastSync ? ('最近同步：'+new Date(this.lastSync).toLocaleString()) : '云端已连接，学习中会自动保存');
     }else{
       logged.style.display='none'; out.style.display='block';
       this.chip();
+      if(Cloud.initError) this.msg(Cloud.initError);
     }
   },
 
-  apiUrl(suffix){ return withShare(SYNC_API + (suffix||'')); },
+  login(){ return Cloud.signIn(); },
 
-  async login(){
-    const input=document.getElementById('syncCodeInput');
-    return this.connect((input?.value||'').trim());
-  },
-
-  // 供「我的词库」等入口复用：用指定同步码连接云端
-  async connect(code){
-    if(this.busy)return false;
-    code=String(code||'').trim();
-    if(code.length<4||code.length>64||!/^[A-Za-z0-9_\-\u4e00-\u9fa5]+$/.test(code)){
-      this.msg('同步码需为 4-64 位字母、数字、下划线、横线或中文'); return false;
-    }
-    this.busy=true;
-    const loginBtn=document.getElementById('syncLoginBtn'); if(loginBtn)loginBtn.disabled=true;
-    this.msg('正在连接云端…');
-    let ok=false;
-    try{
-      // 先探测云端是否已有该同步码的数据
-      const res=await fetch(this.apiUrl('?code='+encodeURIComponent(code)));
-      const j=await res.json();
-      if(!j.ok){ this.msg(j.error||'连接失败，请稍后重试'); return false; }
-
-      this.code=code;
-      localStorage.setItem(SYNC_CODE_KEY, code);
-      if(j.exists && j.data){
-        // 云端有数据：合并到本地
-        this.applyCloud(j.data);
-        this.msg('已连接，并恢复了云端进度 ✅', true);
-        this.lastSync=Date.now();
-      }else{
-        // 云端无数据：把本机进度作为初始版本上传
-        this.msg('已开启，正在上传本机进度…', true);
-        await this.upload(true, true);
-        this.msg('同步已开启 ✅ 本机进度已保存到云端', true);
-      }
-      this.render();
-      App.toast('跨设备同步已开启');
-      if(typeof MyVocab!=='undefined') MyVocab.pull();
-      ok=true;
-    }catch(e){
-      this.msg('连接失败：'+(e.message||'网络异常')+'（请确认已部署云函数）');
-    }finally{
-      this.busy=false;
-      const btn=document.getElementById('syncLoginBtn'); if(btn)btn.disabled=false;
-    }
-    return ok;
-  },
-
-  // 把云端数据合并进本地 state
+  // 把云端数据合并进本地 state（保留原有合并策略）
   applyCloud(cloudData){
     if(!cloudData)return;
     const pick=(a,b)=>Math.max(a||0,b||0);
@@ -2903,111 +2858,105 @@ const Sync = {
     }
     if(cloudData.settings) state.settings=Object.assign({},state.settings,cloudData.settings);
     if((cloudData.lastStudyDate||'')>(state.lastStudyDate||'')) state.lastStudyDate=cloudData.lastStudyDate;
-    // 成就取并集（已领取的不会丢），累计统计取较大值
     state.badges=Object.assign({},cloudData.badges||{},state.badges||{});
     const cs=cloudData.stats||{};
     Object.keys(state.stats).forEach(k=>{ state.stats[k]=Math.max(state.stats[k]||0, cs[k]||0); });
     if(cloudData.plan && (cloudData.plan.examDate||'')>(state.plan.examDate||'')) state.plan=Object.assign({},state.plan,cloudData.plan);
+    if(cloudData.vtest){
+      const cv=cloudData.vtest;
+      state.vtest.best=Math.max(state.vtest.best||0, cv.best||0);
+      if((cv.last||0)>(state.vtest.last||0)) state.vtest.last=cv.last;
+      const seen=new Set((state.vtest.history||[]).map(x=>x.at));
+      (cv.history||[]).forEach(x=>{ if(!seen.has(x.at)) state.vtest.history.push(x); });
+    }
+    if(Array.isArray(cloudData.lookup)){
+      const seen=new Set(state.lookup.map(x=>x.word));
+      cloudData.lookup.forEach(x=>{ if(!seen.has(x.word)) state.lookup.push(x); });
+    }
+    if(cloudData.games){
+      state.games.stand=Math.max(state.games.stand||0,cloudData.games.stand||0);
+      state.games.grab=Math.max(state.games.grab||0,cloudData.games.grab||0);
+      state.games.match=Math.max(state.games.match||0,cloudData.games.match||0);
+      state.games.battle.win=Math.max(state.games.battle.win||0,(cloudData.games.battle||{}).win||0);
+      state.games.battle.lose=Math.max(state.games.battle.lose||0,(cloudData.games.battle||{}).lose||0);
+    }
+    state.broken=Object.assign({},cloudData.broken||{},state.broken||{});
+    state.shop=Object.assign({},cloudData.shop||{},state.shop||{});
+    state.coins=Math.max(state.coins||0, (cloudData.coins||0));
     localStorage.setItem(LS_KEY, JSON.stringify(state));
     App.renderHome(); App.renderSettings();
   },
 
   async upload(silent, force){
-    if(!this.code || this.busy)return;
+    if(!this.logged || this.busy)return;
     this.busy=true;
     if(!silent) this.chip('busy');
     try{
-      const res=await fetch(this.apiUrl(), {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ code:this.code, data:state, clientTime:Date.now(), mode:force?'replace':'merge' })
-      });
-      const j=await res.json();
-      if(j.ok){
-        this.lastSync=Date.now();
-        this.chip('synced');
-        this.status('最近同步：'+new Date(this.lastSync).toLocaleString());
-        if(!silent) App.toast('进度已上传到云端');
-      }else{
-        this.chip('error');
-        if(!silent) App.toast('上传失败：'+(j.error||'未知错误'));
-      }
+      await Cloud.saveProgress(state);
+      this.lastSync=Date.now();
+      this.chip('synced');
+      this.status('最近同步：'+new Date(this.lastSync).toLocaleString());
+      if(!silent) App.toast('进度已保存到云端');
     }catch(e){
       this.chip('error');
-      if(!silent) App.toast('上传失败：网络异常');
+      if(!silent) App.toast('上传失败：'+Cloud.errText(e));
     }finally{ this.busy=false; }
   },
 
   async download(){
-    if(!this.code || this.busy)return;
+    if(!this.logged || this.busy)return;
     this.busy=true; this.chip('busy');
     try{
-      const res=await fetch(this.apiUrl('?code='+encodeURIComponent(this.code)));
-      const j=await res.json();
-      if(j.ok && j.exists && j.data){
-        this.applyCloud(j.data);
+      const row=await Cloud.loadProgress();
+      if(row && row.data){
+        this.applyCloud(row.data);
         this.lastSync=Date.now();
         this.chip('synced');
         this.status('最近同步：'+new Date(this.lastSync).toLocaleString());
         App.toast('已从云端恢复进度');
-      }else if(j.ok && !j.exists){
-        App.toast('云端暂无数据，请先上传');
       }else{
-        this.chip('error'); App.toast('下载失败：'+(j.error||'未知错误'));
+        App.toast('云端暂无进度，可先上传本机进度');
       }
     }catch(e){
-      this.chip('error'); App.toast('下载失败：网络异常');
+      this.chip('error'); App.toast('下载失败：'+Cloud.errText(e));
     }finally{ this.busy=false; }
   },
 
-  logout(){
-    if(!confirm('关闭同步后，本机进度仍保留，但不再自动上传。确定吗？'))return;
-    this.code=''; this.lastSync=0;
-    localStorage.removeItem(SYNC_CODE_KEY);
+  async logout(){
+    if(!confirm('退出后本机进度仍保留，但不再自动同步。确定吗？'))return;
+    await Cloud.signOut();
+    this.lastSync=0;
     this.render();
-    App.toast('同步已关闭');
+    App.toast('已退出云同步');
   },
 
-  // 静默拉取云端并与本机合并（首次打开、定时、切回页面时调用）
+  // 静默同步：拉取云端并与本机合并，再把合并结果写回
   async syncSilent(){
-    if(!this.code || this.busy) return;
+    if(!this.logged || this.busy) return;
     this.busy=true;
     try{
-      const res=await fetch(this.apiUrl('?code='+encodeURIComponent(this.code)),{cache:'no-store'});
-      const j=await res.json();
-      if(j.ok && j.exists && j.data){
-        this.applyCloud(j.data);
-        await this.upload(true, false);
-        this.lastSync=Date.now();
-        this.chip('synced');
-        this.status('最近同步：'+new Date(this.lastSync).toLocaleString());
-      }else if(j.ok){
-        await this.upload(true, false);
-        this.lastSync=Date.now();
-        this.chip('synced');
-      }else{
-        this.chip('error');
-      }
+      const row=await Cloud.loadProgress();
+      if(row && row.data) this.applyCloud(row.data);
+      await Cloud.saveProgress(state);
+      this.lastSync=Date.now();
+      this.chip('synced');
+      this.status('最近同步：'+new Date(this.lastSync).toLocaleString());
     }catch(e){ this.chip('error'); }
     finally{ this.busy=false; }
   },
 
   init(){
-    if(this.code){
-      this.chip('busy'); this.render();
-      // 启动即同步一次，手机和电脑进度自动跟随
-      window.setTimeout(()=>this.syncSilent(), 300);
-      // 每 30 秒自动同步（页面在后台时跳过）
-      window.setInterval(()=>{ if(!document.hidden) this.syncSilent(); }, 30000);
-      document.addEventListener('visibilitychange',()=>{ if(!document.hidden) this.syncSilent(); });
-      window.addEventListener('online',()=>this.syncSilent());
-    }
-    else this.chip();
+    this.render();
+    if(!this.logged) return;
+    this.chip('busy');
+    window.setTimeout(()=>this.syncSilent(), 300);
+    window.setInterval(()=>{ if(!document.hidden) this.syncSilent(); }, 30000);
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden) this.syncSilent(); });
+    window.addEventListener('online',()=>this.syncSilent());
   }
 };
 
 /* ==================== 云端词库内容管理 ==================== */
-const CONTENT_API = 'api/content';
 const CONTENT_CACHE_KEY = 'shucizhan_content_v1';
 const ADMIN_KEY_KEY = 'shucizhan_admin_key';
 
@@ -3026,13 +2975,13 @@ const Content = {
       }
     }catch(e){}
     refreshWords();
+    // 共享词库：云数据库公开读，无需登录
     try{
-      const res=await fetch(withShare(CONTENT_API),{cache:'no-store'});
-      const j=await res.json();
-      if(j.ok && j.exists && Array.isArray(j.data?.words) && j.data.words.length){
-        window.WORD_DATA={words:j.data.words};
-        this.updatedAt=j.updatedAt||0;
-        localStorage.setItem(CONTENT_CACHE_KEY,JSON.stringify({words:j.data.words,updatedAt:this.updatedAt}));
+      const row=await Cloud.loadShared();
+      if(row && Array.isArray(row.words) && row.words.length){
+        window.WORD_DATA={words:row.words};
+        this.updatedAt=new Date(row.updated_at).getTime()||Date.now();
+        localStorage.setItem(CONTENT_CACHE_KEY,JSON.stringify({words:row.words,updatedAt:this.updatedAt}));
         refreshWords();
       }
     }catch(e){}
@@ -3049,7 +2998,7 @@ const Content = {
       ? ('云端更新：'+new Date(this.updatedAt).toLocaleString()+' · 共享词库 '+base.length+' 词（我的词库另计）')
       : ('内置词库 '+base.length+' 词 · 尚未发布云端版本');
     const key=document.getElementById('adminKey');
-    if(key) key.value=localStorage.getItem(ADMIN_KEY_KEY)||'';
+    if(key){ key.value=Sync.logged?('已登录：'+(Cloud.user()?.name||'')):''; key.disabled=true; }
     const sel=document.getElementById('newUnit');
     if(sel && !sel.options.length){
       const units=[...new Set(WORDS.map(w=>w.unit))];
@@ -3072,48 +3021,35 @@ const Content = {
   },
 
   async publish(){
-    const key=(document.getElementById('adminKey')?.value||'').trim();
-    if(!key){ App.toast('请先填写管理口令'); return; }
+    if(!Sync.logged){ App.toast('请先登录 WorkBuddy 账号后再发布'); return; }
     let words;
     try{
       const obj=JSON.parse(document.getElementById('contentJson').value);
       words=Array.isArray(obj)?obj:obj.words;
       if(!Array.isArray(words)||!words.length||words.length>5000) throw new Error('words 数组需为 1-5000 条');
     }catch(e){ App.toast('JSON 格式错误：'+e.message); return; }
-    localStorage.setItem(ADMIN_KEY_KEY,key);
     App.toast('正在发布…');
     try{
-      const res=await fetch(withShare(CONTENT_API),{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({key,words})
-      });
-      const j=await res.json();
-      if(!j.ok){ App.toast('发布失败：'+(j.error||'未知错误')); return; }
+      await Cloud.publishShared(words);
       window.WORD_DATA={words};
-      this.updatedAt=j.updatedAt||Date.now();
+      this.updatedAt=Date.now();
       localStorage.setItem(CONTENT_CACHE_KEY,JSON.stringify({words,updatedAt:this.updatedAt}));
       refreshWords(); this.render();
       App.toast('✅ 已发布 '+words.length+' 词，所有设备下次打开自动更新');
-    }catch(e){ App.toast('发布失败：网络异常'); }
+    }catch(e){ App.toast('发布失败：'+Cloud.errText(e)); }
   },
 
   async reset(){
-    const key=(document.getElementById('adminKey')?.value||'').trim();
-    if(!key){ App.toast('请先填写管理口令'); return; }
+    if(!Sync.logged){ App.toast('请先登录 WorkBuddy 账号后再操作'); return; }
     if(!confirm('确定恢复内置词库？云端发布的内容会被清除。'))return;
     try{
-      const res=await fetch(withShare(CONTENT_API),{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({key,reset:true})
-      });
-      const j=await res.json();
-      if(!j.ok){ App.toast('恢复失败：'+(j.error||'未知错误')); return; }
+      await Cloud.publishShared(BUILTIN_WORDS);
       window.WORD_DATA={words:BUILTIN_WORDS}; this.updatedAt=0;
       localStorage.removeItem(CONTENT_CACHE_KEY);
       document.getElementById('contentJson').value=JSON.stringify({words:BUILTIN_WORDS},null,1);
       refreshWords(); this.render();
       App.toast('已恢复内置词库');
-    }catch(e){ App.toast('恢复失败：网络异常'); }
+    }catch(e){ App.toast('恢复失败：'+Cloud.errText(e)); }
   },
 
   exportJson(){
@@ -3166,7 +3102,6 @@ const Content = {
 };
 
 /* ==================== 我的词库：任何人都能批量导入自己的单词 ==================== */
-const VOCAB_API = 'api/vocab';
 const VOCAB_CACHE_KEY = 'shucizhan_my_vocab_v1';
 const MY_UNIT = '我的词库';
 
@@ -3248,7 +3183,7 @@ const MyVocab = {
       if(c && Array.isArray(c.words)){ this.words=c.words.map(normalizeWord); this.updatedAt=c.updatedAt||0; }
     }catch(e){}
     refreshWords();
-    if(Sync.code) this.pull();
+    if(Sync.logged) this.pull();
   },
 
   saveLocal(){
@@ -3256,42 +3191,35 @@ const MyVocab = {
   },
 
   async pull(){
-    if(!Sync.code || this.busy) return;
+    if(!Sync.logged || this.busy) return;
     this.busy=true;
     try{
-      const res=await fetch(withShare(VOCAB_API+'?code='+encodeURIComponent(Sync.code)),{cache:'no-store'});
-      const j=await res.json();
-      if(j.ok && j.exists && Array.isArray(j.words)){
+      const row=await Cloud.loadVocab();
+      if(row && Array.isArray(row.words)){
         const map=new Map();
-        this.words.forEach(w=>map.set(w.word.toLowerCase(),w));
-        j.words.map(normalizeWord).forEach(w=>map.set(w.word.toLowerCase(),w));
+        row.words.map(normalizeWord).forEach(w=>map.set(String(w.word).toLowerCase(),w));
         this.words=Array.from(map.values());
-        this.updatedAt=j.updatedAt||Date.now();
+        this.updatedAt=row.client_time||Date.now();
         this.saveLocal(); refreshWords(); this.render();
       }
     }catch(e){} finally{ this.busy=false; }
   },
 
   async push(){
-    if(!Sync.code) return false;
+    if(!Sync.logged) return false;
     try{
-      const res=await fetch(withShare(VOCAB_API),{
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({code:Sync.code,words:this.words,clientTime:Date.now(),mode:'replace'})
-      });
-      const j=await res.json();
-      if(j.ok){ this.updatedAt=j.updatedAt||Date.now(); this.saveLocal(); return true; }
-      App.toast('云端保存失败：'+(j.error||'未知错误')); return false;
-    }catch(e){ App.toast('云端保存失败：网络异常'); return false; }
+      await Cloud.saveVocab(this.words);
+      this.updatedAt=Date.now(); this.saveLocal(); return true;
+    }catch(e){ App.toast('云端保存失败：'+Cloud.errText(e)); return false; }
   },
 
   render(){
     const count=document.getElementById('myWordCount');
     if(count) count.textContent=this.words.length;
     const syncTip=document.getElementById('mySyncTip');
-    if(syncTip) syncTip.innerHTML=Sync.code
-      ? '☁️ 已连接同步码 <b>'+escapeHtml(Sync.code)+'</b>，导入的词会自动保存到云端，其他设备输入同一同步码即可看到。'
-      : '⚠️ 尚未开启同步。词会先保存在本机；点下方「开启同步」后即可跨设备使用你的词库。';
+    if(syncTip) syncTip.innerHTML=Sync.logged
+      ? '☁️ 云端已连接，导入的词会自动保存；登录同一 WorkBuddy 账号的其他设备即可看到。'
+      : '⚠️ 尚未登录云同步。词会先保存在本机；登录后即可跨设备使用你的词库。';
     const list=document.getElementById('myWordList');
     if(list){
       if(!this.words.length){
@@ -3304,7 +3232,7 @@ const MyVocab = {
 
   openImport(){
     const modal=document.getElementById('importModal'); if(!modal)return;
-    const code=document.getElementById('importSyncCode'); if(code) code.value=Sync.code;
+    const code=document.getElementById('importSyncCode'); if(code){ code.value=''; code.placeholder=Sync.logged?'已登录云同步':''; code.disabled=true; }
     const dl=document.getElementById('unitOptions');
     if(dl) dl.innerHTML=[...new Set(UNIT_NAMES.concat(this.words.map(w=>w.unit)))].map(u=>`<option value="${escapeHtml(u)}"></option>`).join('');
     const unit=document.getElementById('importUnit'); if(unit && !unit.value) unit.value=MY_UNIT;
@@ -3335,11 +3263,6 @@ const MyVocab = {
     const unit=(document.getElementById('importUnit')?.value||'').trim()||MY_UNIT;
     words.forEach(w=>{ if(!w.unit || w.unit===MY_UNIT) w.unit=unit; });
 
-    const code=(document.getElementById('importSyncCode')?.value||'').trim();
-    if(code && code!==Sync.code){
-      const ok=await Sync.connect(code);
-      if(!ok){ App.toast('同步码连接失败，词库未保存'); return; }
-    }
     const append=document.getElementById('importModeAppend')?.checked !== false;
     const map=new Map();
     if(append) this.words.forEach(w=>map.set(w.word.toLowerCase(),w));
@@ -3349,23 +3272,23 @@ const MyVocab = {
     if(!UNIT_NAMES.includes(unit)) UNIT_NAMES.push(unit);
     if(!state.settings.units.includes(unit)) state.settings.units.push(unit);
     this.saveLocal(); save(); refreshWords(); this.render();
-    if(Sync.code) await this.push();
+    if(Sync.logged) await this.push();
     this.closeImport();
     const ta=document.getElementById('importText'); if(ta)ta.value='';
-    App.toast('✅ 已导入 '+words.length+' 个单词'+(Sync.code?'并同步到云端':'（本机保存）'));
+    App.toast('✅ 已导入 '+words.length+' 个单词'+(Sync.logged?'并同步到云端':'（本机保存）'));
   },
 
   remove(i){
     if(!confirm('删除「'+this.words[i].word+'」？')) return;
     this.words.splice(i,1); this.saveLocal(); refreshWords(); this.render();
-    if(Sync.code) this.push();
+    if(Sync.logged) this.push();
   },
 
   async clear(){
     if(!this.words.length){ App.toast('我的词库已是空的'); return; }
     if(!confirm('确定清空我的词库全部 '+this.words.length+' 个单词吗？')) return;
     this.words=[]; this.saveLocal(); refreshWords(); this.render();
-    if(Sync.code) await this.push();
+    if(Sync.logged) await this.push();
     App.toast('我的词库已清空');
   },
 
@@ -4158,12 +4081,18 @@ if(window.matchMedia){
 App.renderWordHome();
 App.renderHome();
 App.renderSettings();
-Sync.init();
-MyVocab.init();
 Content.initInstall();
-Content.init();
 Remind.init();
 document.getElementById('soundToggle').classList.toggle('off',!state.settings.sound);
+
+// 云服务：先初始化客户端、处理 OAuth 回调并恢复会话，再启动同步与云端词库
+(async function bootCloud(){
+  Cloud.init();
+  try{ await Cloud.restore(); }catch(e){ Cloud.initError = Cloud.errText(e); }
+  Sync.init();
+  MyVocab.init();
+  Content.init();
+})();
 
 // 移动端显示「添加到主屏幕」提示：非独立模式 + 曾在移动端访问过
 (function(){
