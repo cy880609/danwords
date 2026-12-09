@@ -1760,3 +1760,20 @@ html.dark .vt-entry{background:linear-gradient(100deg,#1E2B45,#292548);}
 html.dark .vt-chart .st-dot{border-color:#1B2538;}
 html.dark .vt-cover-txt b,html.dark .vt-label,html.dark .vt-lv b{color:#E8EEF9;}
 html.dark .vt-features div{color:#C9D4E8;}
+
+/* 词汇量测试：答错词复盘 */
+.vt-missed{margin-top:14px;border-top:1px solid var(--line,#EDF0F6);padding-top:12px;}
+.vt-missed-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;}
+.vt-missed-head b{font-size:13px;color:var(--ink,#27334D);}
+.vt-missed-all{border:none;background:var(--blue-l,#EAF1FF);color:var(--blue-d,#2F68E8);font-size:11px;font-weight:700;padding:5px 10px;border-radius:8px;cursor:pointer;}
+.vt-missed-list{display:flex;flex-direction:column;gap:6px;max-height:230px;overflow:auto;}
+.vt-miss-row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:10px;background:var(--bg2,#F4F7FC);}
+.vt-miss-word{flex:1;min-width:0;border:none;background:none;padding:0;text-align:left;cursor:pointer;}
+.vt-miss-word b{display:block;font-size:13px;color:var(--ink,#16203A);}
+.vt-miss-word span{display:block;font-size:11px;color:var(--ink2,#8090AA);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.vt-miss-star{flex:0 0 auto;border:none;background:none;font-size:20px;color:#C8D0DE;cursor:pointer;padding:0 2px;}
+.vt-miss-star.on{color:#F5B400;}
+.vt-missed-note{font-size:11px;color:var(--ink2,#8090AA);margin-top:8px;line-height:1.5;}
+html.dark .vt-miss-row{background:#26334A;}
+html.dark .vt-miss-word b{color:#E8EEF9;}
+html.dark .vt-missed-all{background:#26334A;color:#BBD4FF;}

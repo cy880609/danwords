@@ -3571,6 +3571,7 @@ const VTest = {
     });
     this.q=shuffle(qs); this.idx=0; this.right=0; this.answered=false; this.active=true;
     this.byLevel=units.map(()=>({r:0,t:0}));
+    this.missed=[];
     document.getElementById('vtModes').style.display='none';
     document.getElementById('vtBody').style.display='block';
     document.getElementById('vtResult').style.display='none';
@@ -3599,6 +3600,7 @@ const VTest = {
     const i=Number(el.dataset.i);
     const ok=item.opts[i].w===item.w.word;
     if(ok) this.right++;
+    else if(this.missed.indexOf(item.w.word)<0) this.missed.push(item.w.word);
     const bl=this.byLevel[item.level]; bl.t++; if(ok) bl.r++;
     document.querySelectorAll('#vtOptions .opt').forEach((b,bi)=>{
       if(item.opts[bi].w===item.w.word) b.classList.add('right');
@@ -3651,11 +3653,37 @@ const VTest = {
       '<div class="vt-meta">答对 '+this.right+'/'+this.q.length+'（'+pct+'%）'+
       (delta===null?'':' · <span class="'+(delta>=0?'up':'down')+'">'+(delta>=0?'↑ +':'↓ ')+delta+' 较上次</span>')+'</div></div>'+
       '<div class="vt-levels">'+bars+'</div>'+
+      this.missedHtml()+
       '<div class="vt-hint">基于本书 '+activeWords().length+' 词的分级抽样估算，仅供了解相对水平，非精确词汇量。</div>'+
       '<div class="vt-actions"><button class="btn btn-ghost" onclick="VTest.quit()">返回</button>'+
       '<button class="btn btn-primary" onclick="VTest.start()">再测一次</button></div>';
     this.render();
     setTimeout(()=>Badge.check(),700);
+  },
+  missedHtml(){
+    if(!this.missed.length) return '<div class="vt-missed"><div class="vt-missed-head"><b>🎉 全部答对</b></div><div class="vt-missed-note">这次抽到的词都认识了，很棒！</div></div>';
+    const rows=this.missed.slice(0,12).map(word=>{
+      const w=visibleWords().find(x=>x.word===word)||{word:word,meaning:''};
+      const p=getProg(w);
+      return '<div class="vt-miss-row"><button class="vt-miss-word" onclick="Detail.open(\''+escapeHtml(word)+'\')">'+
+        '<b>'+escapeHtml(word)+'</b><span>'+escapeHtml(String(w.meaning||'').split(/[；;]/)[0].trim())+'</span></button>'+
+        '<button class="vt-miss-star'+(p&&p.starred?' on':'')+'" onclick="VTest.starMissed(\''+escapeHtml(word)+'\')" title="加入生词本">'+(p&&p.starred?'★':'☆')+'</button></div>';
+    }).join('');
+    return '<div class="vt-missed"><div class="vt-missed-head"><b>📌 答错的词 · '+this.missed.length+'</b>'+
+      '<button class="vt-missed-all" onclick="VTest.starAll()">全部收藏</button></div>'+
+      '<div class="vt-missed-list">'+rows+'</div>'+
+      '<div class="vt-missed-note">点单词看完整词条，点 ☆ 加入生词本重点复习</div></div>';
+  },
+  starMissed(word){
+    const p=ensureProg(word); p.starred=!p.starred; save();
+    App.toast(p.starred?'已加入生词本 ⭐':'已从生词本取消');
+    const btn=document.querySelector('#vtResult .vt-miss-star[onclick*="'+CSS.escape(word)+'"]');
+    if(btn){ btn.textContent=p.starred?'★':'☆'; btn.classList.toggle('on',!!p.starred); }
+  },
+  starAll(){
+    this.missed.forEach(word=>{ const p=ensureProg(word); p.starred=true; });
+    save(); App.toast('已把 '+this.missed.length+' 个词加入生词本 ⭐');
+    document.querySelectorAll('#vtResult .vt-miss-star').forEach(b=>{ b.textContent='★'; b.classList.add('on'); });
   },
   quit(){
     this.active=false;
