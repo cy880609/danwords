@@ -297,6 +297,18 @@
         </label>
         <span class="ul-count" id="unitListCount">0 词</span>
       </div>
+      <div class="ul-search-wrap">
+        <span class="ul-search-icon">🔍</span>
+        <input type="search" id="unitSearch" placeholder="搜索单词 / 释义 / 音标" autocomplete="off" oninput="App.setUnitQuery(this.value)">
+        <button class="ul-search-clear" id="unitSearchClear" onclick="App.clearUnitQuery()" aria-label="清空搜索">×</button>
+      </div>
+      <div class="seg-tabs ul-filters" id="unitFilters">
+        <button class="seg on" data-filter="all" onclick="App.setUnitFilter('all')">全部 <i id="ufAll">0</i></button>
+        <button class="seg" data-filter="new" onclick="App.setUnitFilter('new')">未学 <i id="ufNew">0</i></button>
+        <button class="seg" data-filter="learning" onclick="App.setUnitFilter('learning')">学习中 <i id="ufLearning">0</i></button>
+        <button class="seg" data-filter="mastered" onclick="App.setUnitFilter('mastered')">已破 <i id="ufMastered">0</i></button>
+        <button class="seg" data-filter="starred" onclick="App.setUnitFilter('starred')">收藏 <i id="ufStarred">0</i></button>
+      </div>
       <div class="unit-word-grid" id="unitWordGrid"></div>
       <div class="ul-foot">
         <button class="btn btn-ghost btn-sm" onclick="App.unitBack()">返回上一级</button>

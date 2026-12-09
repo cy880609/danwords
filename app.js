@@ -1950,6 +1950,42 @@ const App = {
   },
   /* ---------- 词书：整本书 / 每个单元的词表页 ---------- */
   unitKey: '',
+  unitFilter: 'all',
+  unitQuery: '',
+  unitBaseList(){
+    const key=this.unitKey||'ALL';
+    return key==='ALL' ? visibleWords() : visibleWords().filter(w=>w.unit===key);
+  },
+  unitList(){
+    const q=String(this.unitQuery||'').toLowerCase().trim();
+    const f=this.unitFilter||'all';
+    return this.unitBaseList().filter(w=>{
+      const p=getProg(w);
+      if(f==='new' && p && p.seen>0) return false;
+      if(f==='learning' && (!p || !p.seen || isMastered(w))) return false;
+      if(f==='mastered' && !isMastered(w)) return false;
+      if(f==='starred' && !(p&&p.starred)) return false;
+      if(q){
+        const hay=(w.word+' '+(w.phonetic||'')+' '+(w.meaning||'')).toLowerCase();
+        if(hay.indexOf(q)<0) return false;
+      }
+      return true;
+    });
+  },
+  setUnitFilter(f){
+    this.unitFilter=f; this.renderUnitList();
+  },
+  setUnitQuery(q){
+    this.unitQuery=q;
+    const c=document.getElementById('unitSearchClear'); if(c) c.classList.toggle('show',!!q);
+    this.renderUnitList();
+  },
+  clearUnitQuery(){
+    this.unitQuery='';
+    const el=document.getElementById('unitSearch'); if(el) el.value='';
+    const c=document.getElementById('unitSearchClear'); if(c) c.classList.remove('show');
+    this.renderUnitList();
+  },
   openUnitList(key){
     const k=key||'ALL';
     this.unitKey=k;
@@ -1998,13 +2034,29 @@ const App = {
   renderUnitList(){
     const box=document.getElementById('unitWordGrid'); if(!box) return;
     const key=this.unitKey||'ALL';
-    const list=key==='ALL' ? visibleWords() : visibleWords().filter(w=>w.unit===key);
+    const base=this.unitBaseList();
+    const list=this.unitList();
     const title=document.getElementById('unitListTitle');
     const sub=document.getElementById('unitListSub');
     if(title) title.textContent=key==='ALL'?'读写教程2':String(key).replace(UNIT_PREFIX+' ','');
-    if(sub) sub.textContent=list.length+' 词 · 左侧单词 · 中间简化释义 · 右侧收藏/破/详';
+    if(sub) sub.textContent='筛选后 '+list.length+' 词 · 共 '+base.length+' 词';
     const cnt=document.getElementById('unitListCount'); if(cnt) cnt.textContent=list.length+' 词';
     const sw=document.getElementById('ulSimplifySwitch'); if(sw) sw.classList.toggle('on',!!state.settings.simplify);
+    const fc={all:base.length,new:0,learning:0,mastered:0,starred:0};
+    base.forEach(w=>{
+      const p=getProg(w);
+      if(!p||!p.seen) fc.new++;
+      if(p&&p.seen&&!isMastered(w)) fc.learning++;
+      if(isMastered(w)) fc.mastered++;
+      if(p&&p.starred) fc.starred++;
+    });
+    Object.keys(fc).forEach(k=>{const el=document.getElementById('uf'+k.charAt(0).toUpperCase()+k.slice(1));if(el)el.textContent=fc[k];});
+    document.querySelectorAll('#unitFilters .seg').forEach(t=>t.classList.toggle('on',t.dataset.filter===this.unitFilter));
+    const clear=document.getElementById('unitSearchClear'); if(clear) clear.classList.toggle('show',!!this.unitQuery);
+    if(!list.length){
+      box.innerHTML='<div class="ul-empty"><div class="ue-emoji">🔎</div><b>没有符合条件的单词</b><span>换个筛选条件或搜索词试试</span></div>';
+      return;
+    }
 
     box.innerHTML=list.map(w=>{
       const d=Dict.get(w.word);
@@ -2012,7 +2064,7 @@ const App = {
       const p=getProg(w);
       // 左侧一竖列单词（带小图 / 音标），中间简化中文释义，最右收藏·破·详
       return '<article class="uw-card" data-word="'+escapeHtml(w.word)+'">'+
-        '<div class="uw-left">'+
+        '<div class="uw-left" onclick="Detail.open(\''+escapeHtml(w.word)+'\')" title="点单词看完整词条">'+
           '<div class="uw-thumb">'+
             (pic?'<img src="'+escapeHtml(pic)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">':'')+
             '<span class="uw-letter">'+escapeHtml((w.word||'W').charAt(0).toUpperCase())+'</span>'+
@@ -2035,8 +2087,7 @@ const App = {
     list.forEach(w=>{ if(!(Dict.get(w.word)||{}).pic) Dict.fetch(w.word, ()=>{}); });
   },
   studyUnitList(){
-    const key=this.unitKey||'ALL';
-    const list=key==='ALL'?activeWords():visibleWords().filter(w=>w.unit===key&&state.settings.units.includes(w.unit));
+    const list=this.unitList().filter(w=>state.settings.units.includes(w.unit));
     if(!list.length){ this.toast('这一组没有可学的词'); return; }
     const due=shuffle(list.filter(w=>{const p=getProg(w);return p&&p.seen>0&&p.due<=Date.now()&&!isMastered(w);})).slice(0,10);
     const nw=shuffle(list.filter(w=>!getProg(w))).slice(0,Math.max(5,state.settings.dailyGoal-due.length));
