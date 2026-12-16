@@ -59,7 +59,7 @@
       </div>
 
       <div class="wh-float wh-left">
-        <button onclick="App.go('stats')"><span class="wf-ico">📋</span><b>任务</b></button>
+        <button onclick="App.openTasks()"><span class="wf-ico">📋</span><b>任务</b></button>
         <button onclick="App.go('together')"><span class="wf-ico">🏆</span><b>排行榜</b></button>
       </div>
       <div class="wh-float wh-right">
@@ -170,6 +170,11 @@
         </button>
       </div>
 
+      <div class="card daily-tasks" id="dailyTasks">
+        <div class="section-head"><h2>今日任务</h2><span class="section-note" id="taskSummary">0 / 3 完成</span></div>
+        <div class="task-list" id="taskList"></div>
+      </div>
+
       <button class="rush-entry radio-entry" onclick="App.go('radio')">
         <span class="re-icon">🎧</span>
         <span class="re-text"><b>单词电台</b><small>连续播放 · 闭着眼也能过一遍</small></span>
@@ -254,6 +259,7 @@
             <div><b id="doneTime">0′</b><span>用时</span></div>
             <div><b id="doneCoin">0</b><span>获得金币</span></div>
           </div>
+          <div class="done-review" id="doneReview"></div>
           <div class="done-actions">
             <button class="btn btn-primary btn-lg" onclick="App.startStudy()">再学一组</button>
             <button class="btn btn-ghost btn-lg" onclick="App.go('home')">回到首页</button>
@@ -480,16 +486,20 @@
       </div>
       <div class="tg-hero">
         <span class="tg-emoji">👥</span>
-        <div><b>组队打卡，互相监督</b><small>和同桌比一比，谁背得更多</small></div>
+        <div><b>组队打卡，互相监督</b><small>加入学习小组，看看今天谁背得更多</small></div>
       </div>
       <div class="tg-cards">
         <button class="tg-card" onclick="App.go('stats')"><span>📊</span><b>我的进度</b><small id="tgMy">0 词已掌握</small></button>
         <button class="tg-card" onclick="App.go('badge')"><span>🏅</span><b>成就榜</b><small id="tgBadge">0 枚徽章</small></button>
       </div>
       <div class="card tg-partner">
-        <div class="section-head"><h2>模拟同桌</h2><span class="section-note">本地示例数据</span></div>
+        <div class="section-head"><h2>学习小组</h2><span class="section-note" id="tgGroupNote">未登录</span></div>
+        <div id="tgGroupList"></div>
+        <div id="tgGroupActions"></div>
+      </div>
+      <div class="card tg-partner">
+        <div class="section-head"><h2>今日打卡榜</h2><span class="section-note" id="tgBoardNote">本地示例</span></div>
         <div id="tgLeaderboard"></div>
-        <p class="muted" style="font-size:12px;margin-top:10px">注：单机版使用示例同桌做激励对比，学习记录只保存在你自己的设备上。</p>
       </div>
       <button class="btn btn-primary tg-share" onclick="ShareCard.open()">📤 分享我的成绩卡</button>
     </section>

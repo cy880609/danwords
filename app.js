@@ -40,7 +40,9 @@ const defaultState = () => ({
   // 小游戏记录：一站到底最高关、抢词最高分、对战战绩、消消练最佳
   games: { stand: 0, grab: 0, battle: { win: 0, lose: 0 }, match: 0 },
   // 铜板购：已兑换的装扮 id -> 时间戳
-  shop: {}
+  shop: {},
+  // 一起背：已加入的公开学习小组 id
+  social: { groups: [] }
 });
 
 let state = load();
@@ -75,6 +77,9 @@ function load(){
     s.games = Object.assign({ stand:0, grab:0, battle:{win:0,lose:0}, match:0 }, s.games||{});
     s.games.battle = Object.assign({win:0,lose:0}, s.games.battle||{});
     s.shop = s.shop || {};
+    s.social = Object.assign({ groups:[] }, s.social||{});
+    if(!Array.isArray(s.social.groups)) s.social.groups=[];
+    s.social.groups=s.social.groups.map(Number).filter((x,i,a)=>Number.isFinite(x)&&x>0&&a.indexOf(x)===i).slice(0,5);
     return s;
   }catch(e){ return defaultState(); }
 }
@@ -97,7 +102,19 @@ function refreshWords(){
   if(on('page-mine')) MyVocab.render();
 }
 function todayStr(d=new Date()){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-function getToday(){ const k=todayStr(); if(!state.history[k]) state.history[k]={learned:0,quiz:0,correct:0}; return state.history[k]; }
+function getToday(){
+  const k=todayStr();
+  if(!state.history[k]) state.history[k]={learned:0,new:0,review:0,quiz:0,quizSets:0,correct:0,seconds:0,goalReward:false};
+  const h=state.history[k];
+  // 老版本 learned 混合了新学与复习；只在首次升级时继承，之后分开记录
+  if(typeof h.new!=='number') h.new=h.learned||0;
+  if(typeof h.review!=='number') h.review=0;
+  if(typeof h.quizSets!=='number') h.quizSets=0;
+  if(typeof h.seconds!=='number') h.seconds=0;
+  if(typeof h.goalReward!=='boolean') h.goalReward=false;
+  return h;
+}
+function todayNewCount(){ return getToday().new||0; }
 function activeWords(){ return visibleWords().filter(w=>state.settings.units.includes(w.unit)); }
 // 兼容传单词对象或单词字符串两种写法
 function wkey(w){ return typeof w==='string' ? w : (w && (w.word || String(w))) || ''; }
@@ -1562,7 +1579,7 @@ const App = {
   renderHome(){
     const aw=activeWords();
     const today=getToday();
-    const learned=today.learned||0, goal=state.settings.dailyGoal;
+    const learned=todayNewCount(), goal=state.settings.dailyGoal;
     const due=dueWords().length;
     const left=Math.max(0,goal-learned);
 
@@ -1585,6 +1602,7 @@ const App = {
     this.updateChrome();
     Daily.render();
     Plan.render();
+    Tasks.render();
     const rb=document.getElementById('rushBestHome'); if(rb) rb.textContent=Rush.bestScore();
   },
   renderCalendar(){
@@ -1616,13 +1634,21 @@ const App = {
       queue=shuffle(dueWords()).slice(0,30);
       if(!queue.length){ this.toast('暂时没有需要复习的单词'); return; }
     }else{
-      const due=shuffle(dueWords()).slice(0,Math.ceil(state.settings.dailyGoal*0.4));
-      const remain=Math.max(0,state.settings.dailyGoal-due.length);
+      const goal=state.settings.dailyGoal;
+      const doneToday=todayNewCount();
+      // 新学目标只按「新学」计；到期复习最多占目标的 40%，两者互不挤占
+      const due=shuffle(dueWords()).slice(0,Math.ceil(goal*0.4));
+      const remain=doneToday>=goal ? goal : Math.max(0,goal-doneToday);
       const nw=shuffle(newWords()).slice(0,remain);
       queue=shuffle(due.concat(nw));
       if(!queue.length){ this.toast('这本词书的词都学过了，去复习巩固吧'); this.go('review'); return; }
     }
-    session={queue:queue, idx:0, correct:0, wrong:0, isReview:!!forceReview, startTs:Date.now(), answered:false, coins:0};
+    this.startWordSession(queue,!!forceReview);
+  },
+  // 用指定词表开一组学习
+  startWordSession(list,isReview){
+    if(!list||!list.length){ this.toast('没有可练习的单词'); return; }
+    session={queue:shuffle(list.slice()), idx:0, correct:0, wrong:0, isReview:!!isReview, startTs:Date.now(), answered:false, coins:0, wrongList:[]};
     document.getElementById('doneWrap').classList.remove('show');
     this.bindSwipe();
     this.go('study');
@@ -1713,8 +1739,10 @@ const App = {
     });
     if(!ok) btn.classList.add('wrong');
 
+    const isNew=!(p.seen>0);
     p.seen++; p.last=Date.now();
     const t=getToday(); t.learned=(t.learned||0)+1;
+    if(isNew) t.new=(t.new||0)+1; else t.review=(t.review||0)+1;
     if(ok){
       p.correct++; p.level=Math.min(7,(p.level||0)+1);
       p.streak=(p.streak||0)+1;
@@ -1724,6 +1752,7 @@ const App = {
     }else{
       p.wrong=(p.wrong||0)+1; p.streak=0; p.level=0; p.due=Date.now()+10*60000;
       session.wrong++;
+      if(session.wrongList && session.wrongList.indexOf(w.word)<0) session.wrongList.push(w.word);
     }
     const gain=ok?5:1;
     session.coins+=gain; state.coins=this.coins()+gain;
@@ -1785,7 +1814,9 @@ const App = {
   finishStudy(){
     const n=session.queue.length;
     const acc=n?Math.round(session.correct/n*100):0;
-    const mins=Math.max(1,Math.round((Date.now()-(session.startTs||Date.now()))/60000));
+    const cost=Date.now()-(session.startTs||Date.now());
+    const mins=Math.max(1,Math.round(cost/60000));
+    const t=getToday(); t.seconds=(t.seconds||0)+Math.round(cost/1000);
     document.getElementById('doneBadge').textContent = acc>=90?'🏆':acc>=70?'🎉':'💪';
     document.getElementById('doneTitle').textContent = acc>=90?'太强了，几乎全破':acc>=70?'这组学得不错':'继续加油，明天再来';
     document.getElementById('doneCount').textContent=session.correct;
@@ -1795,8 +1826,33 @@ const App = {
     document.getElementById('studyBar').style.width='100%';
     document.getElementById('studyDone').textContent=n;
     document.getElementById('doneWrap').classList.add('show');
+    this.renderDoneWrong();
     save(); this.updateChrome();
+    Tasks.check();
+    StudyGroup.push();
     setTimeout(()=>Badge.check(),900);
+  },
+  // 结算面板里的错词复盘：这一组没答对的词可以直接再练
+  renderDoneWrong(){
+    const box=document.getElementById('doneReview'); if(!box) return;
+    const names=(session.wrongList||[]);
+    if(!names.length){ box.innerHTML=''; box.classList.remove('show'); return; }
+    box.classList.add('show');
+    const items=names.map(w=>{
+      const full=activeWords().filter(x=>x.word===w)[0]||{word:w,meaning:''};
+      return '<button class="drw-item" onclick="Detail.open(\''+escapeHtml(w)+'\')">'+escapeHtml(w)+
+        '<span>'+escapeHtml(String(full.meaning||'').split('；')[0])+'</span></button>';
+    }).join('');
+    box.innerHTML='<div class="drw-head">🎯 这组有 '+names.length+' 个词没记住，点开就能复习</div>'+
+      '<div class="drw-list">'+items+'</div>'+
+      '<button class="btn btn-ghost btn-sm drw-retry" onclick="App.retryWrong()">🔁 只练这 '+names.length+' 个错词</button>';
+  },
+  retryWrong(){
+    const names=(session.wrongList||[]).slice();
+    if(!names.length){ this.toast('这组全部答对，没有错词'); return; }
+    const list=activeWords().filter(w=>names.indexOf(w.word)>=0);
+    if(!list.length){ this.toast('这些词已不在当前词书里'); return; }
+    this.startWordSession(list,true);
   },
   exitStudy(){
     if(session.idx>0 && !document.getElementById('doneWrap').classList.contains('show')){
@@ -2701,8 +2757,11 @@ const App = {
     state.lastQuiz={mode:quiz.mode,pct:pct,total:quiz.list.length,at:Date.now()};
     state.stats.totalQuiz=(state.stats.totalQuiz||0)+1;
     if(pct===100) state.stats.perfectQuiz=(state.stats.perfectQuiz||0)+1;
+    const tq=getToday(); tq.quizSets=(tq.quizSets||0)+1;
     save();
     quiz.active=false;
+    Tasks.check();
+    StudyGroup.push();
     setTimeout(()=>Badge.check(),700);
   },
 
@@ -2854,7 +2913,12 @@ const Sync = {
     for(const [d,hv] of Object.entries(cloudData.history||{})){
       const cur=state.history[d];
       if(!cur){ state.history[d]=hv; }
-      else{ cur.learned=pick(cur.learned,hv.learned); cur.quiz=pick(cur.quiz,hv.quiz); cur.correct=pick(cur.correct,hv.correct); }
+      else{
+        cur.learned=pick(cur.learned,hv.learned); cur.quiz=pick(cur.quiz,hv.quiz); cur.correct=pick(cur.correct,hv.correct);
+        cur.new=pick(cur.new,hv.new); cur.review=pick(cur.review,hv.review);
+        cur.quizSets=pick(cur.quizSets,hv.quizSets); cur.seconds=pick(cur.seconds,hv.seconds);
+        cur.goalReward=!!(cur.goalReward||hv.goalReward);
+      }
     }
     if(cloudData.settings) state.settings=Object.assign({},state.settings,cloudData.settings);
     if((cloudData.lastStudyDate||'')>(state.lastStudyDate||'')) state.lastStudyDate=cloudData.lastStudyDate;
@@ -2882,6 +2946,11 @@ const Sync = {
     }
     state.broken=Object.assign({},cloudData.broken||{},state.broken||{});
     state.shop=Object.assign({},cloudData.shop||{},state.shop||{});
+    if(Array.isArray(cloudData.social&&cloudData.social.groups)){
+      const set=new Set(state.social.groups||[]);
+      cloudData.social.groups.forEach(g=>set.add(Number(g)));
+      state.social.groups=Array.from(set);
+    }
     state.coins=Math.max(state.coins||0, (cloudData.coins||0));
     localStorage.setItem(LS_KEY, JSON.stringify(state));
     App.renderHome(); App.renderSettings();
@@ -3655,7 +3724,7 @@ const VTest = {
 Object.assign(App, {
   renderWordHome(){
     const aw=activeWords(), today=getToday(), goal=state.settings.dailyGoal;
-    const learned=today.learned||0, due=dueWords().length;
+    const learned=todayNewCount(), due=dueWords().length;
     const mastered=aw.filter(w=>isMastered(w)).length;
     const streak=this.calcStreak();
     const set=(id,v)=>{const e=document.getElementById(id); if(e) e.textContent=v;};
@@ -3664,10 +3733,18 @@ Object.assign(App, {
     set('wbkName','读写教程2');
     set('wbkCount',mastered+' / '+aw.length+' 词');
     const bar=document.getElementById('wbkBar'); if(bar) bar.style.width=Math.round(aw.length?mastered/aw.length*100:0)+'%';
-    set('wbkNewN',Math.max(0,goal-learned)+'/'+goal+' 组');
-    set('wbkDueN',due+'/3 组');
+    set('wbkNewN',learned+'/'+goal+' 词');
+    set('wbkDueN',due+' 待复习');
     set('whAvatar',(state.settings.nickname||'词').charAt(0));
     this.renderWordCloud();
+  },
+  // 词云首页的「任务」入口：回到学习首页并定位到今日任务
+  openTasks(){
+    this.go('home');
+    window.setTimeout(()=>{
+      const card=document.getElementById('dailyTasks');
+      if(card && card.scrollIntoView) card.scrollIntoView({behavior:'smooth',block:'center'});
+    },260);
   },
   renderWordCloud(){
     const box=document.getElementById('whCloud'); if(!box) return;
@@ -3707,11 +3784,8 @@ Object.assign(App, {
     const set=(id,v)=>{const e=document.getElementById(id); if(e) e.textContent=v;};
     set('tgMy',activeWords().filter(w=>isMastered(w)).length+' 词已掌握');
     set('tgBadge',Object.keys(state.badges).length+' 枚徽章');
-    const mine=activeWords().filter(w=>isMastered(w)).length;
-    const peers=[{n:'小斩',v:Math.max(60,mine+47)},{n:'词霸君',v:Math.max(40,mine+21)},{n:'我',v:mine,me:true},{n:'背词鸭',v:Math.max(10,mine-12)},{n:'萌新',v:Math.max(3,mine-25)}];
-    peers.sort((a,b)=>b.v-a.v);
-    const box=document.getElementById('tgLeaderboard'); if(!box) return;
-    box.innerHTML=peers.map((p,i)=>'<div class="tg-row'+(p.me?' me':'')+'"><span class="tg-rank">'+(i+1)+'</span><span class="tg-name">'+escapeHtml(p.n)+'</span><span class="tg-v">'+p.v+' 词</span></div>').join('');
+    StudyGroup.render();
+    StudyGroup.load();
   },
   wrongDrill(){
     const wrong=this.wrongWords();
@@ -3755,6 +3829,209 @@ const Recite = {
     save(); this.idx++; App.updateChrome(); this.card();
   },
   selfCheck(){ this.open(); }
+};
+
+/* ---------- 今日任务 ---------- */
+const Tasks = {
+  list(){
+    const t=getToday();
+    const goal=state.settings.dailyGoal||20;
+    const due=dueWords().length;
+    const reviewTarget=Math.min(10,Math.max(due,1));
+    return [
+      { ico:'📖', name:'新学单词', cur:t.new||0, target:goal, done:(t.new||0)>=goal,
+        act:'App.startStudy()', actText:'去学习' },
+      { ico:'🔁', name:'复习巩固', cur:t.review||0, target:reviewTarget, done:(t.review||0)>=reviewTarget,
+        skip: due===0 && (t.review||0)===0, act:'App.startReview()', actText:'去复习' },
+      { ico:'✏️', name:'单词小测', cur:t.quizSets||0, target:1, done:(t.quizSets||0)>=1,
+        act:"App.go('quiz')", actText:'去小测' }
+    ];
+  },
+  render(){
+    const box=document.getElementById('taskList'); if(!box) return;
+    const items=this.list();
+    const done=items.filter(i=>i.done).length;
+    const sum=document.getElementById('taskSummary'); if(sum) sum.textContent=done+' / '+items.length+' 完成';
+    box.innerHTML=items.map(i=>{
+      const pct=Math.max(0,Math.min(100,Math.round((i.cur||0)/(i.target||1)*100)));
+      const right=i.done? '<span class="ti-flag">✓ 已完成</span>'
+        : (i.skip? '<span class="ti-flag skip">今日无到期词</span>'
+        : '<button class="ti-go" onclick="'+i.act+'">'+i.actText+'</button>');
+      return '<div class="task-item'+(i.done?' done':'')+(i.skip?' skip':'')+'">'+
+        '<span class="ti-ico">'+i.ico+'</span>'+
+        '<div class="ti-main"><div class="ti-top"><b>'+i.name+'</b>'+
+          '<span class="ti-num">'+(i.skip?'—':(i.cur||0)+'/'+i.target)+'</span></div>'+
+          '<div class="ti-bar"><i style="width:'+pct+'%"></i></div></div>'+right+'</div>';
+    }).join('');
+  },
+  // 目标达成检查：每日目标达成奖励 20 铜板，只发一次
+  check(){
+    const t=getToday();
+    const goal=state.settings.dailyGoal||20;
+    if((t.new||0)>=goal && !t.goalReward){
+      t.goalReward=true;
+      state.coins=App.coins()+20;
+      save();
+      App.toast('🎯 今日新学目标达成，+20 铜板');
+    }
+    this.render();
+    App.renderHome();
+  }
+};
+
+/* ---------- 一起背：真实云端学习小组 ---------- */
+const StudyGroup = {
+  data:null, busy:false, pushTimer:null, err:'',
+  myGroups(){ return Array.isArray(state.social.groups)?state.social.groups:[]; },
+  inGroup(id){ return this.myGroups().indexOf(Number(id))>=0; },
+  logged(){ return !!(Cloud && Cloud.ready && Cloud.session); },
+  stats(){
+    const t=getToday();
+    const u=Cloud && Cloud.user ? Cloud.user() : null;
+    return {
+      display_name:(u&&u.name)||'学习者',
+      today_date:todayStr(),
+      today_new:t.new||0,
+      today_review:t.review||0,
+      today_quiz:t.quizSets||0,
+      streak:App.calcStreak(),
+      total_words:activeWords().filter(w=>isMastered(w)).length
+    };
+  },
+  async load(){
+    if(!this.logged()){ this.render(); return; }
+    if(this.busy) return;
+    this.busy=true;
+    try{
+      this.data=await Cloud.listGroups();
+      this.err='';
+    }catch(e){ this.err=Cloud.errText(e); }
+    finally{ this.busy=false; this.render(); }
+  },
+  async create(name,slogan){
+    if(!this.logged()){ App.toast('请先登录 WorkBuddy 账号'); return; }
+    const n=String(name||'').trim();
+    if(n.length<2){ App.toast('小组名称至少 2 个字'); return; }
+    try{
+      const g=await Cloud.createGroup(n,String(slogan||'').trim(),this.stats());
+      if(g&&g.id) this.myGroups().push(Number(g.id));
+      save();
+      await this.load();
+      App.toast('🎉 小组「'+n+'」创建成功');
+    }catch(e){ App.toast('创建失败：'+Cloud.errText(e)); }
+  },
+  async join(id){
+    if(!this.logged()){ App.toast('请先登录 WorkBuddy 账号'); return; }
+    try{
+      await Cloud.joinGroup(id,this.stats());
+      if(!this.inGroup(id)) this.myGroups().push(Number(id));
+      save();
+      await this.load();
+      App.toast('已加入小组，开始一起打卡吧');
+    }catch(e){ App.toast('加入失败：'+Cloud.errText(e)); }
+  },
+  async leave(id){
+    if(!this.logged()) return;
+    try{
+      await Cloud.leaveGroup(id);
+      const idx=this.myGroups().indexOf(Number(id));
+      if(idx>=0) this.myGroups().splice(idx,1);
+      save();
+      await this.load();
+      App.toast('已退出该小组');
+    }catch(e){ App.toast('退出失败：'+Cloud.errText(e)); }
+  },
+  // 学习后把今日成绩同步到小组（防抖，避免频繁写库）
+  push(){
+    if(!this.logged() || !this.myGroups().length) return;
+    clearTimeout(this.pushTimer);
+    this.pushTimer=setTimeout(async()=>{
+      try{ for(const id of this.myGroups()) await Cloud.updateGroupProgress(id,this.stats()); }
+      catch(e){}
+    },2000);
+  },
+  localBoard(){
+    const mine=activeWords().filter(w=>isMastered(w)).length;
+    const t=getToday();
+    const peers=[
+      {n:'小斩',v:Math.max(60,mine+47),s:0},
+      {n:'词霸君',v:Math.max(40,mine+21),s:0},
+      {n:'我',v:mine,s:(t.new||0)+(t.review||0),me:true},
+      {n:'背词鸭',v:Math.max(10,mine-12),s:0},
+      {n:'萌新',v:Math.max(3,mine-25),s:0}
+    ];
+    peers.sort((a,b)=>b.v-a.v);
+    return peers.map((p,i)=>'<div class="tg-row'+(p.me?' me':'')+'"><span class="tg-rank">'+(i+1)+'</span>'+
+      '<span class="tg-name">'+escapeHtml(p.n)+'</span>'+
+      '<span class="tg-v">'+p.v+' 词</span></div>').join('');
+  },
+  render(){
+    const listBox=document.getElementById('tgGroupList');
+    const actBox=document.getElementById('tgGroupActions');
+    const note=document.getElementById('tgGroupNote');
+    const boardBox=document.getElementById('tgLeaderboard');
+    const boardNote=document.getElementById('tgBoardNote');
+    if(note) note.textContent=this.logged()?'已登录':'未登录';
+    if(!this.logged()){
+      if(listBox) listBox.innerHTML='<div class="tg-login-tip">登录 WorkBuddy 账号，就能加入真实的学习小组，'+
+        '和同学实时比谁背得多。<br><button class="btn btn-primary btn-sm" onclick="Sync.login()">使用 WorkBuddy 登录</button></div>';
+      if(actBox) actBox.innerHTML='';
+      if(boardNote) boardNote.textContent='本地示例';
+      if(boardBox) boardBox.innerHTML=this.localBoard();
+      return;
+    }
+    const data=this.data;
+    if(!data){ if(listBox) listBox.innerHTML='<div class="tg-login-tip">正在加载小组…</div>'; return; }
+    const groups=data.groups||[], members=data.members||[];
+    const cnt={};
+    members.forEach(m=>{ cnt[m.group_id]=(cnt[m.group_id]||0)+1; });
+    if(listBox){
+      if(this.err){ listBox.innerHTML='<div class="tg-login-tip">读取失败：'+escapeHtml(this.err)+'<br>'+
+        '<button class="btn btn-ghost btn-sm" onclick="StudyGroup.load()">重试</button></div>'; }
+      else if(!groups.length){ listBox.innerHTML='<div class="tg-login-tip">还没有公开小组，创建一个吧。</div>'; }
+      else{
+        listBox.innerHTML=groups.map(g=>{
+          const mine=this.inGroup(g.id);
+          const n=cnt[g.id]||0;
+          return '<div class="tg-group'+(mine?' joined':'')+'">'+
+            '<div class="tgg-main"><b>'+escapeHtml(g.name)+'</b>'+
+              '<small>'+(g.slogan?escapeHtml(g.slogan)+' · ':'')+n+' 人在组</small></div>'+
+            (mine? '<button class="btn btn-ghost btn-sm" onclick="StudyGroup.leave('+g.id+')">退出</button>'
+                 : '<button class="btn btn-primary btn-sm" onclick="StudyGroup.join('+g.id+')">加入</button>')+
+            '</div>';
+        }).join('');
+      }
+    }
+    if(actBox){
+      actBox.innerHTML='<button class="btn btn-ghost btn-sm tg-create-toggle" onclick="StudyGroup.toggleCreate()">＋ 创建新小组</button>'+
+        '<div class="tg-create'+(this._createOpen?' show':'')+'" id="tgCreate">'+
+          '<input class="search-input" id="tgCreateName" placeholder="小组名称，如「晨读小队」" maxlength="16">'+
+          '<input class="search-input" id="tgCreateSlogan" placeholder="一句口号（可留空）" maxlength="30">'+
+          '<button class="btn btn-primary btn-sm" onclick="StudyGroup.create(document.getElementById(\'tgCreateName\').value,document.getElementById(\'tgCreateSlogan\').value)">创建</button>'+
+        '</div>';
+    }
+    const myIds=this.myGroups();
+    const mine=members.filter(m=>myIds.indexOf(Number(m.group_id))>=0);
+    if(boardNote) boardNote.textContent=mine.length?('我的小组 '+mine.length+' 个'):'加入小组后可见';
+    if(boardBox){
+      if(!mine.length){ boardBox.innerHTML='<div class="tg-login-tip">加入一个小组，这里会显示组内今日打卡榜。</div>'; }
+      else{
+        const rows=mine.slice().sort((a,b)=>((b.today_new+b.today_review)-(a.today_new+a.today_review))||(b.streak-a.streak));
+        const meId=(Cloud.session&&Cloud.session.user&&Cloud.session.user.id)||'';
+        boardBox.innerHTML=rows.map((m,i)=>{
+          const isMe=String(m.owner_id)===String(meId);
+          return '<div class="tg-row'+(isMe?' me':'')+'"><span class="tg-rank">'+(i+1)+'</span>'+
+            '<span class="tg-name">'+escapeHtml(m.display_name||'学习者')+'</span>'+
+            '<span class="tg-v">'+(m.today_new+m.today_review)+' 词 · 🔥'+m.streak+'</span></div>';
+        }).join('');
+      }
+    }
+  },
+  toggleCreate(){
+    this._createOpen=!this._createOpen;
+    const box=document.getElementById('tgCreate');
+    if(box) box.classList.toggle('show',!!this._createOpen);
+  }
 };
 
 /* ---------- 四个小游戏 ---------- */

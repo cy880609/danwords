@@ -1964,6 +1964,59 @@ html.dark .lh-w,html.dark .lr-word{color:#E8EEF9;}
 .tg-row.me{background:linear-gradient(100deg,#DCE8FF,#EAF1FF);border:1px solid var(--blue);}
 .tg-rank{font-weight:800;color:var(--blue-d);width:20px;}.tg-name{font-size:14px;}.tg-v{margin-left:auto;font-size:13px;color:var(--ink2);}
 .tg-share{margin:16px 14px;width:calc(100% - 28px);}
+
+/* ---------- 学习小组 ---------- */
+.tg-login-tip{font-size:13px;color:var(--ink2);line-height:1.7;padding:10px 2px;}
+.tg-login-tip .btn{margin-top:10px;}
+.tg-group{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:12px;
+  background:#F7F9FD;border:1px solid transparent;margin-bottom:8px;}
+.tg-group.joined{background:var(--blue-l);border-color:var(--blue);}
+.tgg-main{flex:1;min-width:0;}
+.tgg-main b{display:block;font-size:14px;color:var(--ink);}
+.tgg-main small{display:block;font-size:11px;color:var(--muted);margin-top:2px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tg-create-toggle{width:100%;margin-top:4px;}
+.tg-create{display:none;flex-direction:column;gap:8px;margin-top:10px;}
+.tg-create.show{display:flex;}
+.tg-create .search-input{margin:0;}
+
+/* ---------- 今日任务 ---------- */
+.daily-tasks{margin:0 14px 14px;padding:14px 16px;}
+.task-item{display:flex;align-items:center;gap:11px;padding:9px 0;}
+.task-item+.task-item{border-top:1px solid var(--line);}
+.ti-ico{font-size:20px;width:26px;text-align:center;flex:none;}
+.ti-main{flex:1;min-width:0;}
+.ti-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
+.ti-top b{font-size:14px;color:var(--ink);}
+.ti-num{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.ti-bar{height:5px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden;}
+.ti-bar i{display:block;height:100%;border-radius:3px;background:var(--blue);transition:width .35s;}
+.task-item.done .ti-bar i{background:var(--green);}
+.task-item.skip .ti-top b{color:var(--muted);}
+.ti-flag{font-size:11.5px;color:var(--green);font-weight:700;flex:none;}
+.ti-flag.skip{color:var(--muted);font-weight:400;}
+.ti-go{flex:none;border:none;border-radius:14px;background:var(--blue-l);color:var(--blue-d);
+  font-size:12px;font-weight:700;padding:7px 13px;cursor:pointer;}
+.ti-go:active{opacity:.7;}
+
+/* ---------- 结算里的错词复盘 ---------- */
+.done-review{display:none;margin:0 0 16px;}
+.done-review.show{display:block;}
+.drw-head{font-size:13px;color:var(--ink2);text-align:left;margin-bottom:9px;line-height:1.6;}
+.drw-list{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start;}
+.drw-item{border:none;background:var(--red-l);border-radius:10px;padding:6px 10px;cursor:pointer;
+  font-size:13px;font-weight:700;color:var(--red);display:flex;flex-direction:column;align-items:flex-start;gap:1px;}
+.drw-item span{font-size:10.5px;font-weight:400;color:var(--ink2);max-width:150px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.drw-retry{width:100%;margin-top:10px;height:38px;}
+
+html.dark .tg-group{background:#1B2538;}
+html.dark .tg-group.joined{background:#22304C;border-color:var(--blue);}
+html.dark .tgg-main b{color:#E8EEF9;}
+html.dark .ti-bar{background:#26334A;}
+html.dark .ti-top b{color:#E8EEF9;}
+html.dark .drw-item{background:#3A2328;}
+html.dark .drw-item span{color:#C8D2E2;}
 html.dark .tg-card,html.dark .tg-partner{background:#1B2538;}html.dark .tg-card b{color:#E8EEF9;}
 html.dark .tg-hero{background:linear-gradient(110deg,#1E2B45,#292548);}html.dark .tg-row{background:#26334A;}
 

@@ -91,6 +91,7 @@ const Cloud = {
     const u = this.session && this.session.user;
     if(!u) return null;
     return {
+      id: u.id || '',
       name: u.name || u.user_metadata?.name || u.email || u.phone || '学习者',
       avatar: u.avatarUrl || u.user_metadata?.avatar_url || ''
     };
@@ -201,6 +202,67 @@ const Cloud = {
     const payload = { id:'main', words: words, client_time: Date.now(), owner_name: user.name || null };
     const { error } = await this.cloud.database.from('shared_dict').upsert(payload);
     if(error) throw error;
+    return true;
+  },
+
+  // 公开学习小组：仅登录用户可读；owner_id 一律由数据库根据会话生成
+  groupStats(stats){
+    const num=v=>Math.max(0,Math.min(1000000,Math.floor(Number(v)||0)));
+    return {
+      display_name:String(stats.display_name||'学习者').slice(0,24),
+      today_date:String(stats.today_date||''),
+      today_new:num(stats.today_new), today_review:num(stats.today_review),
+      today_quiz:num(stats.today_quiz), streak:num(stats.streak), total_words:num(stats.total_words),
+      updated_at:new Date().toISOString()
+    };
+  },
+  async listGroups(){
+    const s=await this.getSession();
+    if(!s) throw Object.assign(new Error('请先登录 WorkBuddy 账号'),{code:'login_required'});
+    const g=await this.cloud.database.from('study_groups')
+      .select('id,name,slogan,owner_name,created_at').order('created_at',{ascending:false}).limit(50);
+    if(g.error) throw g.error;
+    const m=await this.cloud.database.from('study_group_members')
+      .select('group_id,owner_id,display_name,today_date,today_new,today_review,today_quiz,streak,total_words,updated_at')
+      .order('updated_at',{ascending:false}).limit(1000);
+    if(m.error) throw m.error;
+    return {groups:g.data||[],members:m.data||[]};
+  },
+  async joinGroup(groupId,stats){
+    const s=await this.getSession();
+    if(!s) throw Object.assign(new Error('请先登录 WorkBuddy 账号'),{code:'login_required'});
+    const payload=Object.assign({group_id:Number(groupId)},this.groupStats(stats));
+    const {data,error}=await this.cloud.database.from('study_group_members').insert(payload).select('id');
+    if(error && error.code!=='23505') throw error;
+    return (data&&data[0])||{joined:true};
+  },
+  async createGroup(name,slogan,stats){
+    const s=await this.getSession();
+    if(!s) throw Object.assign(new Error('请先登录 WorkBuddy 账号'),{code:'login_required'});
+    const user=this.session.user||{};
+    const {data,error}=await this.cloud.database.from('study_groups')
+      .insert({name:String(name||'').slice(0,16),slogan:String(slogan||'').slice(0,30),owner_name:user.name||null})
+      .select('id,name').single();
+    if(error) throw error;
+    await this.joinGroup(data.id,stats);
+    return data;
+  },
+  async updateGroupProgress(groupId,stats){
+    const s=await this.getSession();
+    if(!s) throw Object.assign(new Error('请先登录 WorkBuddy 账号'),{code:'login_required'});
+    const {data,error}=await this.cloud.database.from('study_group_members')
+      .update(this.groupStats(stats)).eq('group_id',Number(groupId)).select('id');
+    if(error) throw error;
+    if(!data||!data.length) throw new Error('你还未加入这个小组');
+    return true;
+  },
+  async leaveGroup(groupId){
+    const s=await this.getSession();
+    if(!s) throw Object.assign(new Error('请先登录 WorkBuddy 账号'),{code:'login_required'});
+    const {data,error}=await this.cloud.database.from('study_group_members')
+      .delete().eq('group_id',Number(groupId)).select('id');
+    if(error) throw error;
+    if(!data||!data.length) throw new Error('退出失败，请刷新后重试');
     return true;
   }
 };
