@@ -64,6 +64,7 @@
       </div>
       <div class="wh-float wh-right">
         <button onclick="App.go('lookup')"><span class="wf-ico">🔍</span><b>查词</b></button>
+        <button onclick="App.go('fav')"><span class="wf-ico">⭐</span><b>生词本</b></button>
         <button onclick="App.go('book')"><span class="wf-ico">📖</span><b>单词本</b></button>
         <button onclick="App.go('radio')"><span class="wf-ico">📚</span><b>阅读</b></button>
         <button onclick="App.go('shop')"><span class="wf-ico">👑</span><b>会员</b></button>
@@ -212,12 +213,15 @@
         <button class="study-close" onclick="App.exitStudy()" aria-label="退出">✕</button>
         <div class="study-bar"><div id="studyBar"></div></div>
         <div class="study-count"><b id="studyDone">0</b><span>/</span><span id="studyTotal">20</span></div>
+        <button class="study-mode" id="studyModeBtn" onclick="App.toggleStudyMode()" title="切换学习模式">认读</button>
       </div>
 
       <div class="study-body" id="studyBody">
         <div class="swipe-hint left" id="swipeHintL">不认识</div>
         <div class="swipe-hint right" id="swipeHintR">认识</div>
         <div class="word-card" id="wordCard">
+          <div class="wc-inner" id="wcInner">
+          <div class="wc-front">
           <div class="wc-glow"></div>
           <div class="wc-top">
             <span class="wc-unit" id="fcUnit">Unit 1</span>
@@ -235,12 +239,24 @@
             <button class="wc-detail" onclick="Detail.open(App.currentWord())" aria-label="词条详情">⋯</button>
             <button class="wc-break" id="fcBreak" onclick="App.breakCurrent()" aria-label="破掉这个词">破</button>
           </div>
+          </div>
+          <div class="wc-back" id="wcBack"></div>
+          </div>
         </div>
 
         <div class="ask-block" id="askBlock">
           <div class="ask-title">选出正确的中文释义</div>
           <div class="opt-list" id="studyOptions"></div>
           <div class="ask-tip">左右滑动卡片：右滑「认识」，左滑「不认识」</div>
+        </div>
+
+        <div class="read-block" id="readBlock">
+          <div class="read-title">先自己回忆，再翻卡对照</div>
+          <div class="read-hint">点卡片翻面看释义 · 例句 · 词根</div>
+          <div class="read-btns">
+            <button class="read-btn no" onclick="App.readJudge(false)">不认识</button>
+            <button class="read-btn yes" onclick="App.readJudge(true)">认识</button>
+          </div>
         </div>
 
         <div class="answer-block" id="answerBlock"></div>
@@ -283,6 +299,8 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
         </button>
       </div>
+
+      <div class="review-quota" id="reviewQuota"></div>
 
       <div class="stat3">
         <div class="s3"><b id="reviewSoon">0</b><span>明天到期</span></div>
@@ -554,6 +572,11 @@
         <button class="menu-item" onclick="App.go('book')">
           <span class="mi-icon i-green">📒</span>
           <span class="mi-text"><b>单词本</b><small>搜索、收藏、按状态筛选</small></span>
+          <span class="chev">›</span>
+        </button>
+        <button class="menu-item" onclick="App.go('fav')">
+          <span class="mi-icon i-amber">⭐</span>
+          <span class="mi-text"><b>生词本</b><small id="miFav">收藏的词集中复习</small></span>
           <span class="chev">›</span>
         </button>
         <button class="menu-item" onclick="App.go('wrong')">
@@ -851,6 +874,33 @@
       </div>
     </section>
 
+    <!-- ========== 生词本 ========== -->
+    <section class="page" id="page-fav">
+      <div class="page-head">
+        <h2>生词本</h2>
+        <p class="muted">收藏的词都在这里，可以只练这一组</p>
+      </div>
+
+      <div class="fav-hero">
+        <div class="fh-left">
+          <div class="fh-num"><b id="favCount">0</b><span>个收藏词</span></div>
+          <div class="fh-sub" id="favSub">收藏后会自动出现在这里</div>
+        </div>
+        <button class="btn-start small" id="favStudyBtn" onclick="App.studyFav()">
+          <span>专练收藏</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="seg-tabs" id="favTabs">
+        <button class="seg on" data-tab="all" onclick="App.setFavTab('all')">全部 <i id="ftAll">0</i></button>
+        <button class="seg" data-tab="learning" onclick="App.setFavTab('learning')">未掌握 <i id="ftLearning">0</i></button>
+        <button class="seg" data-tab="mastered" onclick="App.setFavTab('mastered')">已掌握 <i id="ftMastered">0</i></button>
+      </div>
+
+      <div class="fav-list" id="favList"></div>
+    </section>
+
     <!-- ========== 同步 ========== -->
     <section class="page" id="page-sync">
       <div class="page-head">
@@ -892,8 +942,19 @@
       </div>
       <div class="card settings-card">
         <div class="setting-row">
-          <div><b>每日目标</b><p class="muted">每天要学习的新单词数量</p></div>
+          <div><b>每日新学</b><p class="muted">每天要学习的新单词数量</p></div>
           <div class="stepper"><button onclick="App.changeGoal(-5)">−</button><span id="goalValue">20</span><button onclick="App.changeGoal(5)">＋</button></div>
+        </div>
+        <div class="setting-row">
+          <div><b>每日复习上限</b><p class="muted" id="reviewCapNote">复习额度独立于新学目标</p></div>
+          <div class="stepper"><button onclick="App.changeReviewCap(-10)">−</button><span id="reviewCapValue">60</span><button onclick="App.changeReviewCap(10)">＋</button></div>
+        </div>
+        <div class="setting-row">
+          <div><b>背单词方式</b><p class="muted">闯关模式选释义，认读模式先回忆再翻卡</p></div>
+          <div class="tts-modes">
+            <button data-study-mode="quiz" onclick="App.setStudyMode('quiz')">闯关</button>
+            <button data-study-mode="read" onclick="App.setStudyMode('read')">认读</button>
+          </div>
         </div>
         <div class="setting-row">
           <div><b>发音语速</b><p class="muted">单词朗读的速度</p></div>
