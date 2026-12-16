@@ -3453,6 +3453,16 @@ const Sync = {
       state.games.match=Math.max(state.games.match||0,cloudData.games.match||0);
       state.games.battle.win=Math.max(state.games.battle.win||0,(cloudData.games.battle||{}).win||0);
       state.games.battle.lose=Math.max(state.games.battle.lose||0,(cloudData.games.battle||{}).lose||0);
+      state.games.syno=Math.max(state.games.syno||0,cloudData.games.syno||0);
+    }
+    // 闯关星级：每关取星数与最佳正确率的最大值，多端合并不丢星
+    for(const [k,lv] of Object.entries(cloudData.levels||{})){
+      const cur=state.levels[k]||{stars:0,best:0,at:0};
+      state.levels[k]={
+        stars:Math.max(cur.stars||0,lv.stars||0),
+        best:Math.max(cur.best||0,lv.best||0),
+        at:Math.max(cur.at||0,lv.at||0)
+      };
     }
     state.broken=Object.assign({},cloudData.broken||{},state.broken||{});
     state.shop=Object.assign({},cloudData.shop||{},state.shop||{});
