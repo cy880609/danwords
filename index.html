@@ -58,6 +58,14 @@
         <span class="wb-x" onclick="this.parentNode.style.display='none'">✕</span>
       </div>
 
+      <div class="wh-resume" id="whResume" style="display:none">
+        <button class="wh-resume-main" onclick="App.resumeSession()">
+          <span class="wrs-ico">▶</span>
+          <span class="wrs-text"><b>继续上次学习</b><small id="whResumeSub">0 / 0 词</small></span>
+        </button>
+        <button class="wrs-x" onclick="event.stopPropagation();App.discardSession()">✕</button>
+      </div>
+
       <div class="wh-float wh-left">
         <button onclick="App.openTasks()"><span class="wf-ico">📋</span><b>任务</b></button>
         <button onclick="App.go('together')"><span class="wf-ico">🏆</span><b>排行榜</b></button>
@@ -82,7 +90,10 @@
           <button class="wbk-chart" onclick="App.go('stats')" title="学习统计">📈</button>
         </div>
         <div class="wbk-bar"><div id="wbkBar"></div></div>
-        <div class="wbk-count" onclick="App.go('unit')"><span id="wbkCount">0 / 0 词</span> ›</div>
+        <div class="wbk-count">
+          <span id="wbkCount" onclick="App.go('unit')">0 / 0 词 ›</span>
+          <button class="wbk-tl" onclick="App.openTodayList()">📋 今日词表</button>
+        </div>
         <div class="wbk-actions">
           <button class="wbk-new" onclick="App.startStudy()"><b>新学</b><small id="wbkNewN">0/10 组</small></button>
           <button class="wbk-review" onclick="App.startReview()"><b>复习</b><small id="wbkDueN">0/3 组</small></button>
@@ -122,6 +133,7 @@
             <span>开始学习</span>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
           </button>
+          <button class="plan-list-btn" id="planListBtn" onclick="App.toggleTodayList()">今日词表 ▾</button>
         </div>
         <div class="plan-ring">
           <svg viewBox="0 0 120 120">
@@ -131,6 +143,22 @@
           <div class="ring-label">
             <strong id="ringNum">0</strong><span id="ringGoal">/ 20</span>
           </div>
+        </div>
+      </div>
+
+      <!-- 继续上次学习（会话中断后可恢复） -->
+      <div class="card resume-card" id="resumeCard" style="display:none"></div>
+
+      <!-- 今日词表 -->
+      <div class="card today-list" id="todayListCard" style="display:none">
+        <div class="section-head"><h2>今日词表</h2><span class="section-note" id="todayListNote">—</span></div>
+        <div class="tl-sec">
+          <b class="tl-sec-t">今天要新学</b>
+          <div class="tl-words" id="tlNew"></div>
+        </div>
+        <div class="tl-sec">
+          <b class="tl-sec-t">今天要复习</b>
+          <div class="tl-words" id="tlRev"></div>
         </div>
       </div>
 
@@ -225,6 +253,7 @@
           <div class="wc-glow"></div>
           <div class="wc-top">
             <span class="wc-unit" id="fcUnit">Unit 1</span>
+            <span class="wc-kind k-new" id="fcKind">新词</span>
             <button class="wc-star" id="fcStar" onclick="App.toggleStar()">☆</button>
           </div>
           <div class="wc-ghost" id="fcLetter">W</div>
@@ -517,6 +546,10 @@
       </div>
       <div class="card tg-partner">
         <div class="section-head"><h2>今日打卡榜</h2><span class="section-note" id="tgBoardNote">本地示例</span></div>
+        <div class="seg-tabs tg-tabs" id="tgTabs">
+          <button class="seg on" id="tgTabGroup" onclick="StudyGroup.setBoard('group')">我的小组</button>
+          <button class="seg" id="tgTabGlobal" onclick="StudyGroup.setBoard('global')">全站日榜</button>
+        </div>
         <div id="tgLeaderboard"></div>
       </div>
       <button class="btn btn-primary tg-share" onclick="ShareCard.open()">📤 分享我的成绩卡</button>

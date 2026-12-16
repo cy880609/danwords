@@ -264,5 +264,43 @@ const Cloud = {
     if(error) throw error;
     if(!data||!data.length) throw new Error('退出失败，请刷新后重试');
     return true;
+  },
+
+  // 每日打卡（每人一行，按日覆盖）：全站日榜的数据源
+  async saveCheckin(stats){
+    const s=await this.getSession();
+    if(!s) throw Object.assign(new Error('请先登录 WorkBuddy 账号'),{code:'login_required'});
+    const user=this.session.user||{};
+    const num=v=>Math.max(0,Math.min(1000000,Math.floor(Number(v)||0)));
+    const payload={
+      display_name:String(user.name||user.email||'学习者').slice(0,24),
+      today_date:String(stats.today_date||''),
+      today_new:num(stats.today_new), today_review:num(stats.today_review),
+      today_quiz:num(stats.today_quiz), streak:num(stats.streak), total_words:num(stats.total_words),
+      updated_at:new Date().toISOString()
+    };
+    const uid=String(user.id||'');
+    const {data:rows,error:qerr}=await this.cloud.database.from('daily_checkins')
+      .select('id').eq('owner_id',uid).maybeSingle();
+    if(qerr) throw qerr;
+    if(rows){
+      const {error}=await this.cloud.database.from('daily_checkins').update(payload).eq('id',rows.id);
+      if(error) throw error;
+    }else{
+      const {error}=await this.cloud.database.from('daily_checkins').insert(payload);
+      if(error) throw error;
+    }
+    return true;
+  },
+
+  // 全站日榜：所有人的今日打卡
+  async listCheckins(){
+    const s=await this.getSession();
+    if(!s) throw Object.assign(new Error('请先登录 WorkBuddy 账号'),{code:'login_required'});
+    const {data,error}=await this.cloud.database.from('daily_checkins')
+      .select('owner_id,display_name,today_date,today_new,today_review,today_quiz,streak,total_words,updated_at')
+      .limit(200);
+    if(error) throw error;
+    return data||[];
   }
 };
