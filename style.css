@@ -1444,6 +1444,27 @@ html.dark .unit-chev{color:#8C98AC;}
 .st-lv-row span{width:48px;flex:0 0 auto;color:var(--muted);}
 .st-lv-track{flex:1;height:8px;border-radius:4px;background:#EEF2F8;overflow:hidden;}
 .st-lv-track div{height:100%;border-radius:4px;background:linear-gradient(90deg,#7FB0FF,var(--blue));}
+
+/* 趋势图：新学 / 复习 堆叠 */
+.st-bar.has-seg{background:transparent;overflow:hidden;display:flex;flex-direction:column;}
+.st-seg{display:block;width:100%;}
+.st-seg-new{background:linear-gradient(180deg,#8DB7FF,var(--blue));}
+.st-seg-rev{background:linear-gradient(180deg,#8FE3C0,var(--green));}
+.st-legend{display:flex;justify-content:center;gap:16px;margin-top:10px;font-size:11px;color:var(--muted);}
+.st-legend span{display:flex;align-items:center;gap:5px;}
+.st-legend i{width:9px;height:9px;border-radius:3px;display:inline-block;}
+.st-legend .lg-new{background:var(--blue);}
+.st-legend .lg-rev{background:var(--green);}
+
+/* 最难单词 */
+.st-hard-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;
+  background:#F7F9FD;margin-bottom:6px;cursor:pointer;}
+.st-hard-row:active{opacity:.75;}
+.shr-word{font-weight:800;font-size:14px;color:var(--ink);flex:none;}
+.shr-mean{font-size:11.5px;color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.shr-wrong{font-size:11px;font-weight:700;color:var(--red);background:var(--red-l);border-radius:9px;padding:3px 8px;flex:none;}
+html.dark .st-hard-row{background:#1B2538;}
+html.dark .shr-word{color:#E8EEF9;}
 .st-lv-row b{width:30px;text-align:right;color:var(--ink);font-size:11.5px;}
 html.dark .exam-card{background:linear-gradient(135deg,#2B4FA8,#4B3AAE);box-shadow:0 7px 20px rgba(0,0,0,.35);}
 html.dark .ec-bar{background:rgba(255,255,255,.22);}

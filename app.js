@@ -1186,20 +1186,32 @@ const Stats = {
     return n;
   },
   totals(){
-    let learned=0,quiz=0,correct=0,days=0;
-    Object.values(state.history).forEach(h=>{ learned+=h.learned||0; quiz+=h.quiz||0; correct+=h.correct||0; if((h.learned||0)>0) days++; });
-    return {learned,quiz,correct,days,rate:quiz?Math.round(correct/quiz*100):0};
+    let learned=0,quiz=0,correct=0,days=0,newW=0,review=0,secs=0;
+    Object.values(state.history).forEach(h=>{
+      learned+=h.learned||0; quiz+=h.quiz||0; correct+=h.correct||0;
+      if((h.learned||0)>0) days++;
+      newW+=h.new||0; review+=h.review||0; secs+=h.seconds||0;
+    });
+    return {learned,quiz,correct,days,newW:newW,review:review,secs:secs,rate:quiz?Math.round(correct/quiz*100):0};
   },
   render(){
     const box=document.getElementById('statsBody'); if(!box) return;
     const n=this.range, t=this.totals(), days=[];
     for(let i=n-1;i>=0;i--){ const d=new Date(Date.now()-i*DAY); const k=todayStr(d); days.push({k,d,h:state.history[k]||{learned:0,quiz:0,correct:0}}); }
-    const max=Math.max(10,...days.map(x=>x.h.learned||0));
+    const max=Math.max(10,...days.map(x=>(x.h.new||0)+(x.h.review||0)));
     const accs=days.map(x=>x.h.quiz?Math.round((x.h.correct||0)/x.h.quiz*100):null);
     const bars=days.map(x=>{
-      const v=x.h.learned||0, hp=Math.max(2,Math.round(v/max*100));
+      const nv=x.h.new||0, rv=x.h.review||0, v=nv+rv;
+      const hp=v?Math.max(3,Math.round(v/max*100)):2;
+      const nh=v?Math.round(nv/v*100):0;
       const wd=['日','一','二','三','四','五','六'][x.d.getDay()];
-      return '<div class="st-col"><div class="st-bar-wrap"><div class="st-bar'+(v?'':' zero')+'" style="height:'+hp+'%"></div><span class="st-val">'+(v||'')+'</span></div><span class="st-day">'+(n===7?wd:String(x.d.getMonth()+1)+'/'+x.d.getDate())+'</span></div>';
+      let inner='';
+      if(v){
+        if(rv) inner+='<i class="st-seg st-seg-rev" style="height:'+(100-nh)+'%"></i>';
+        inner+='<i class="st-seg st-seg-new" style="height:'+nh+'%"></i>';
+      }
+      return '<div class="st-col"><div class="st-bar-wrap"><div class="st-bar'+(v?' has-seg':' zero')+'" style="height:'+hp+'%">'+inner+'</div>'+
+        '<span class="st-val">'+(v||'')+'</span></div><span class="st-day">'+(n===7?wd:String(x.d.getMonth()+1)+'/'+x.d.getDate())+'</span></div>';
     }).join('');
     const pts=accs.map((a,i)=>a===null?null:{x:(i+.5)/n*100,y:100-a});
     let line='';
@@ -1227,6 +1239,18 @@ const Stats = {
     const lvMax=Math.max(1,...lv);
     const lvBars=lv.map((v,i)=>'<div class="st-lv-row"><span>'+LEVEL_NAMES[i]+'</span><div class="st-lv-track"><div style="width:'+Math.round(v/lvMax*100)+'%"></div></div><b>'+v+'</b></div>').join('');
 
+    // 最难单词：错得最多的词，直接点开复盘
+    const hard=Object.keys(state.prog).map(k=>({w:k,p:state.prog[k]}))
+      .filter(x=>x.p&&(x.p.wrong||0)>0)
+      .sort((a,b)=>(b.p.wrong||0)-(a.p.wrong||0)).slice(0,5);
+    const hardHtml=hard.length? hard.map(x=>{
+      const info=WORDS.filter(w=>w.word===x.w)[0];
+      return '<div class="st-hard-row" onclick="Detail.open(\''+escapeHtml(x.w)+'\')">'+
+        '<span class="shr-word">'+escapeHtml(x.w)+'</span>'+
+        '<span class="shr-mean">'+escapeHtml(String((info&&info.meaning)||'').split('；')[0])+'</span>'+
+        '<span class="shr-wrong">错 '+(x.p.wrong||0)+' 次</span></div>';
+    }).join('') : '<div class="st-empty">还没有错词，保持住！</div>';
+
     box.innerHTML=
       '<div class="card st-card">'+
         '<div class="section-head"><h2>学习趋势</h2><div class="seg-tabs">'+
@@ -1235,6 +1259,7 @@ const Stats = {
           '<button class="seg'+(n===30?' on':'')+'" onclick="Stats.setRange(30)">近 30 天</button>'+
         '</div></div>'+
         '<div class="st-chart">'+bars+'</div>'+
+        '<div class="st-legend"><span><i class="lg-new"></i>新学</span><span><i class="lg-rev"></i>复习</span></div>'+
       '</div>'+
       '<div class="card st-card">'+
         '<div class="section-head"><h2>正确率走势</h2><span class="section-note">答题正确率 %</span></div>'+
@@ -1250,8 +1275,11 @@ const Stats = {
         '<div class="section-head"><h2>累计数据</h2><span class="section-note">从开始使用至今</span></div>'+
         '<div class="st-total">'+
           '<div><b>'+t.learned+'</b><span>累计学习词次</span></div>'+
+          '<div><b>'+t.newW+'</b><span>累计新学</span></div>'+
+          '<div><b>'+t.review+'</b><span>累计复习</span></div>'+
           '<div><b>'+t.quiz+'</b><span>累计答题</span></div>'+
           '<div><b>'+t.rate+'%</b><span>总正确率</span></div>'+
+          '<div><b>'+Math.round(t.secs/60)+'′</b><span>累计时长</span></div>'+
           '<div><b>'+this.streak()+'</b><span>当前连续天数</span></div>'+
           '<div><b>'+(state.stats.bestStreak||this.streak())+'</b><span>最长连续</span></div>'+
           '<div><b>'+t.days+'</b><span>学习天数</span></div>'+
@@ -1265,6 +1293,11 @@ const Stats = {
       '<div class="card st-card">'+
         '<div class="section-head"><h2>记忆阶段分布</h2><span class="section-note">共 '+WORDS.length+' 词</span></div>'+
         '<div class="st-lvs">'+lvBars+'</div>'+
+      '</div>'+
+      '<div class="card st-card">'+
+        '<div class="section-head"><h2>最难单词</h2><span class="section-note">错得最多，先补它们</span></div>'+
+        hardHtml+
+        (hard.length?'<button class="btn btn-ghost btn-sm st-share" onclick="App.wrongDrill()">🔁 错题特训</button>':'')+
       '</div>';
   }
 };
@@ -1648,7 +1681,7 @@ const App = {
   // 用指定词表开一组学习
   startWordSession(list,isReview){
     if(!list||!list.length){ this.toast('没有可练习的单词'); return; }
-    session={queue:shuffle(list.slice()), idx:0, correct:0, wrong:0, isReview:!!isReview, startTs:Date.now(), answered:false, coins:0, wrongList:[]};
+    session={queue:shuffle(list.slice()), idx:0, correctFirst:0, correctSet:[], doneSet:[], firstDone:0, wrong:0, isReview:!!isReview, startTs:Date.now(), answered:false, coins:0, wrongList:[]};
     document.getElementById('doneWrap').classList.remove('show');
     this.bindSwipe();
     this.go('study');
@@ -1740,22 +1773,35 @@ const App = {
     if(!ok) btn.classList.add('wrong');
 
     const isNew=!(p.seen>0);
+    const firstPass=session.doneSet.indexOf(w.word)<0;
     p.seen++; p.last=Date.now();
-    const t=getToday(); t.learned=(t.learned||0)+1;
-    if(isNew) t.new=(t.new||0)+1; else t.review=(t.review||0)+1;
+    const t=getToday();
+    if(firstPass){
+      session.doneSet.push(w.word); session.firstDone++;
+      t.learned=(t.learned||0)+1;
+      if(isNew) t.new=(t.new||0)+1; else t.review=(t.review||0)+1;
+    }
     if(ok){
       p.correct++; p.level=Math.min(7,(p.level||0)+1);
       p.streak=(p.streak||0)+1;
       if(p.streak>=2) p.wrong=0;
       p.due=Date.now()+INTERVALS[Math.min(p.level,INTERVALS.length-1)]*DAY;
-      session.correct++;
+      if(session.correctSet.indexOf(w.word)<0) session.correctSet.push(w.word);
+      if(firstPass) session.correctFirst++;
+      else{ const wi=session.wrongList.indexOf(w.word); if(wi>=0) session.wrongList.splice(wi,1); }
     }else{
       p.wrong=(p.wrong||0)+1; p.streak=0; p.level=0; p.due=Date.now()+10*60000;
-      session.wrong++;
-      if(session.wrongList && session.wrongList.indexOf(w.word)<0) session.wrongList.push(w.word);
+      if(firstPass){
+        session.wrong++;
+        if(session.wrongList.indexOf(w.word)<0) session.wrongList.push(w.word);
+        // 答错的词隔一张卡再考一次，当场巩固
+        const at=Math.min(session.queue.length,session.idx+2);
+        session.queue.splice(at,0,w);
+      }else if(session.wrongList.indexOf(w.word)<0) session.wrongList.push(w.word);
     }
-    const gain=ok?5:1;
+    const gain=ok?(firstPass?5:2):1;
     session.coins+=gain; state.coins=this.coins()+gain;
+    session.retest=!firstPass;
     save(); this.updateChrome();
     if(ok) this.stamp();
     this.showAnswer(w, ok);
@@ -1785,7 +1831,7 @@ const App = {
         : '';
     };
     box.innerHTML=
-      '<div class="ans-verdict '+(ok?'ok':'no')+'">'+(ok?'✓ 破！':'✗ 再记一次')+'</div>'+
+      '<div class="ans-verdict '+(ok?'ok':'no')+'">'+(ok?(session.retest?'✓ 记住了':'✓ 破！'):'✗ 再记一次')+'</div>'+
       '<div class="ans-card">'+
         '<div class="ans-word"><b>'+escapeHtml(w.word)+'</b>'+
           '<span>'+escapeHtml(w.phonetic||'')+'</span>'+
@@ -1812,14 +1858,14 @@ const App = {
     this.showCard();
   },
   finishStudy(){
-    const n=session.queue.length;
-    const acc=n?Math.round(session.correct/n*100):0;
+    const n=session.firstDone||session.queue.length;
+    const acc=n?Math.round(session.correctFirst/n*100):0;
     const cost=Date.now()-(session.startTs||Date.now());
     const mins=Math.max(1,Math.round(cost/60000));
     const t=getToday(); t.seconds=(t.seconds||0)+Math.round(cost/1000);
     document.getElementById('doneBadge').textContent = acc>=90?'🏆':acc>=70?'🎉':'💪';
     document.getElementById('doneTitle').textContent = acc>=90?'太强了，几乎全破':acc>=70?'这组学得不错':'继续加油，明天再来';
-    document.getElementById('doneCount').textContent=session.correct;
+    document.getElementById('doneCount').textContent=session.correctSet.length;
     document.getElementById('doneAcc').textContent=acc+'%';
     document.getElementById('doneTime').textContent=mins+'′';
     document.getElementById('doneCoin').textContent=session.coins;
@@ -2487,8 +2533,11 @@ const App = {
   /* ---------- 小测试 ---------- */
   startQuiz(mode, customList){
     const pool=activeWords().filter(w=>getProg(w)&&getProg(w).seen>0);
-    const source = customList && customList.length ? customList : (pool.length>=8 ? pool : activeWords());
-    if(source.length<4){ this.toast('词库不足，至少需要 4 个单词'); return; }
+    const hasCustom=!!(customList&&customList.length);
+    const source = hasCustom ? customList : (pool.length>=8 ? pool : activeWords());
+    if(source.length<(hasCustom?1:4)){
+      this.toast(hasCustom?'没有可练习的单词':'词库不足，至少需要 4 个单词'); return;
+    }
     if(mode==='pic2word'||mode==='word2pic'){
       this.buildPicQuiz(mode, source);
       return;
