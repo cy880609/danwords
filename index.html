@@ -54,8 +54,8 @@
 
       <div class="wh-banner" id="whBanner" style="display:none">
         <span class="wb-emoji">✨</span>
-        <span id="whBannerText">同义替换功能上线！阅读写作提分超实用</span>
-        <span class="wb-x" onclick="this.parentNode.style.display='none'">✕</span>
+        <span id="whBannerText" onclick="Games.open('syno')">同义替换上线：近义词辨析 + 句中替换，点这里开练</span>
+        <span class="wb-x" onclick="event.stopPropagation();this.parentNode.style.display='none';try{localStorage.setItem('shucizhan_banner_off',todayStr());}catch(e){}">✕</span>
       </div>
 
       <div class="wh-resume" id="whResume" style="display:none">
@@ -97,6 +97,7 @@
         <div class="wbk-actions">
           <button class="wbk-new" onclick="App.startStudy()"><b>新学</b><small id="wbkNewN">0/10 组</small></button>
           <button class="wbk-review" onclick="App.startReview()"><b>复习</b><small id="wbkDueN">0/3 组</small></button>
+          <button class="wbk-level" onclick="App.go('map')"><b>闯关</b><small id="wbkLevelN">0 ★</small></button>
         </div>
       </div>
 
@@ -305,6 +306,7 @@
             <div><b id="doneCoin">0</b><span>获得金币</span></div>
           </div>
           <div class="done-review" id="doneReview"></div>
+          <div class="done-level" id="doneLevel"></div>
           <div class="done-actions">
             <button class="btn btn-primary btn-lg" onclick="App.startStudy()">再学一组</button>
             <button class="btn btn-ghost btn-lg" onclick="App.go('home')">回到首页</button>
@@ -352,6 +354,16 @@
         <div class="section-head"><h2>明天要复习</h2><span class="section-note">提前看一眼</span></div>
         <div id="tomorrowList" class="mini-list"></div>
       </div>
+    </section>
+
+    <!-- ========== 闯关地图 ========== -->
+    <section class="page" id="page-map">
+      <div class="page-head">
+        <h2>闯关地图</h2>
+        <p class="muted">每关 10 个词，通关拿星星，星星够了自动解锁下一单元</p>
+      </div>
+      <div class="lv-summary" id="lvSummary"></div>
+      <div class="lv-map" id="lvMap"></div>
     </section>
 
     <!-- ========== 词书 ========== -->
@@ -451,6 +463,7 @@
           <button class="game-card g-grab" onclick="Games.open('grab')"><span class="gc-emoji">⚡</span><span>抢词</span><i id="gGrabBest"></i></button>
           <button class="game-card g-battle" onclick="Games.open('battle')"><span class="gc-emoji">⚔️</span><span>单词对战</span><i id="gBattleRec"></i></button>
           <button class="game-card g-match" onclick="Games.open('match')"><span class="gc-emoji">🧩</span><span>消消练</span><i id="gMatchBest"></i></button>
+          <button class="game-card g-syno" onclick="Games.open('syno')"><span class="gc-emoji">🔗</span><span>同义替换</span><i id="gSynoBest"></i></button>
         </div>
       </div>
 
@@ -487,16 +500,6 @@
         </div>
       </div>
 
-      <!-- 游戏弹层 -->
-      <div class="game-layer" id="gameLayer" style="display:none">
-        <div class="gl-head">
-          <button class="gl-close" onclick="Games.close()">✕</button>
-          <b id="glTitle">游戏</b>
-          <span id="glScore">0</span>
-        </div>
-        <div class="gl-body" id="glBody"></div>
-        <div class="gl-foot" id="glFoot"></div>
-      </div>
     </section>
 
     <!-- ========== 查词 ========== -->
@@ -1106,6 +1109,17 @@
       </div>
     </section>
   </main>
+
+  <!-- 游戏弹层：全局层，任何页面都能直接开练 -->
+  <div class="game-layer" id="gameLayer" style="display:none">
+    <div class="gl-head">
+      <button class="gl-close" onclick="Games.close()">✕</button>
+      <b id="glTitle">游戏</b>
+      <span id="glScore">0</span>
+    </div>
+    <div class="gl-body" id="glBody"></div>
+    <div class="gl-foot" id="glFoot"></div>
+  </div>
 
   <!-- 底部导航 -->
   <nav class="tabbar tabbar-5">

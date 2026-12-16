@@ -2219,3 +2219,81 @@ html.dark[data-skin="theme_green"]{--blue-l:#1E3A30;--blue:#4FD3A4;}
 .lr-online{display:block;width:100%;margin-top:10px;border:none;border-radius:10px;background:var(--blue-l);color:var(--blue-d);
   font-size:12px;font-weight:600;padding:10px;cursor:pointer;}
 .lr-online-card .btn{margin-top:12px;width:100%;}
+
+/* ==================== 闯关地图 ==================== */
+.wbk-level{background:linear-gradient(135deg,#FF9F1C,#F97316);box-shadow:0 6px 18px rgba(249,115,22,.28);}
+.lv-summary{display:flex;align-items:baseline;gap:8px;margin:0 14px 12px;padding:14px 16px;border-radius:16px;
+  background:linear-gradient(120deg,var(--blue-l),#fff);box-shadow:var(--shadow-s);}
+.lv-summary b{font-size:26px;color:var(--blue-d);}
+.lv-summary span{font-size:12px;color:var(--muted);}
+.lv-summary i{margin-left:auto;font-style:normal;font-size:12px;color:var(--muted);}
+html.dark .lv-summary{background:linear-gradient(120deg,#1B2538,#141C2B);}
+html.dark .lv-summary b{color:var(--blue-l);}
+.lv-map{margin:0 14px 20px;}
+.lv-unit{margin-bottom:18px;padding:14px 12px 6px;border-radius:18px;background:var(--card);box-shadow:var(--shadow-s);}
+.lv-unit.locked{opacity:.72;}
+.lv-unit-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+.lv-unit-head b{font-size:15px;}
+.lv-unit-head span{font-size:11px;color:var(--muted);}
+.lv-unit-head em{margin-left:auto;font-style:normal;font-size:11px;color:var(--amber);background:var(--amber-l);
+  padding:3px 9px;border-radius:9px;}
+.lv-path{position:relative;padding-top:4px;}
+.lv-path::before{content:'';position:absolute;left:50%;top:10px;bottom:26px;width:0;
+  border-left:2px dashed var(--line);}
+.lv-node{position:relative;height:78px;cursor:pointer;}
+.lv-node .lv-inner{position:absolute;top:6px;width:64px;height:64px;border-radius:50%;background:var(--blue-l);
+  border:2px solid var(--blue);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  box-shadow:0 4px 14px rgba(60,120,240,.18);transition:transform .16s ease;}
+.lv-node:nth-child(odd) .lv-inner{left:calc(50% - 74px);}
+.lv-node:nth-child(even) .lv-inner{left:calc(50% + 10px);}
+.lv-node:active .lv-inner{transform:scale(.94);}
+.lv-badge{font-size:16px;font-weight:800;color:var(--blue-d);line-height:1.1;}
+.lv-stars{font-size:10px;letter-spacing:.5px;color:var(--muted);}
+.lv-stars.gold{color:var(--amber);}
+.lv-desc{position:absolute;top:16px;display:flex;flex-direction:column;gap:2px;}
+.lv-node:nth-child(odd) .lv-desc{left:calc(50% + 2px);right:6px;}
+.lv-node:nth-child(even) .lv-desc{right:calc(50% + 2px);left:6px;text-align:right;align-items:flex-end;}
+.lv-desc b{font-size:12px;}
+.lv-desc span{font-size:10px;color:var(--muted);}
+.lv-node.locked{cursor:not-allowed;}
+.lv-node.locked .lv-inner{background:var(--bg-2,#F1F3F7);border-color:var(--line);box-shadow:none;}
+html.dark .lv-node.locked .lv-inner{background:#1B2538;}
+.lv-node.locked .lv-badge{color:var(--muted);}
+.lv-node.locked .lv-desc b{color:var(--muted);}
+.lv-node.done .lv-inner{background:linear-gradient(140deg,#FFE9B8,#FFF6E2);border-color:var(--amber);}
+.lv-node.done .lv-badge{color:#B26A00;}
+.lv-empty{text-align:center;font-size:12px;color:var(--muted);padding:26px 0;}
+
+/* ==================== 闯关结算 ==================== */
+.done-level{display:none;}
+.done-level.show{display:block;margin-top:12px;padding:16px;border-radius:16px;background:var(--blue-l);text-align:center;}
+html.dark .done-level{background:#1B2538;}
+.dl-head b{display:block;font-size:16px;}
+.dl-head span{font-size:12px;color:var(--muted);}
+.dl-stars{font-size:30px;letter-spacing:4px;margin:6px 0 2px;color:#C9D2E0;}
+.dl-stars.gold{color:var(--amber);}
+.dl-note{font-size:11px;color:var(--muted);margin-bottom:12px;}
+.dl-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
+.dl-acts .btn{flex:1;min-width:104px;}
+
+/* ==================== 同义替换 ==================== */
+.g-syno{background:#FFF0F6;}
+.gm-syno{text-align:center;}
+.gs-tag{display:inline-block;font-size:11px;font-weight:700;color:var(--violet);background:#F3EBFF;
+  padding:4px 12px;border-radius:10px;margin-bottom:10px;}
+.gs-tag-sub{color:#B26A00;background:var(--amber-l);}
+.gs-word{font-size:34px;font-weight:800;letter-spacing:-.5px;line-height:1.15;}
+.gs-phon{font-size:13px;color:var(--muted);}
+.gs-mean{font-size:14px;color:var(--ink2);margin-top:4px;}
+.gs-sent{font-size:17px;font-weight:600;line-height:1.6;margin:6px 4px;}
+.gs-cn{font-size:12px;color:var(--muted);margin-bottom:4px;}
+.gs-q{font-size:13px;color:var(--muted);margin:12px 0 10px;}
+.gs-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.gs-opt{position:relative;border:2px solid var(--line);background:var(--card);border-radius:14px;padding:14px 8px;
+  font-size:16px;font-weight:700;color:var(--ink);cursor:pointer;box-shadow:var(--shadow-s);}
+.gs-opt i{position:absolute;top:6px;left:8px;font-style:normal;font-size:10px;color:var(--muted);}
+.gs-opt.right{border-color:var(--green);background:var(--green-l);color:var(--green);}
+.gs-opt.wrong{border-color:var(--red);background:var(--red-l);color:var(--red);}
+html.dark .gs-opt{background:#1B2538;}
+.gs-origin{display:inline-block;margin:6px 0 2px;font-size:12px;color:var(--muted);
+  background:var(--bg-2,#F1F3F7);padding:4px 12px;border-radius:10px;}
