@@ -2297,3 +2297,43 @@ html.dark .done-level{background:#1B2538;}
 html.dark .gs-opt{background:#1B2538;}
 .gs-origin{display:inline-block;margin:6px 0 2px;font-size:12px;color:var(--muted);
   background:var(--bg-2,#F1F3F7);padding:4px 12px;border-radius:10px;}
+
+/* ==================== 相机查词 · 本地 OCR 识别结果 ==================== */
+.lookup-snap{margin:12px 14px;padding:12px;border-radius:16px;background:var(--card);box-shadow:var(--shadow-s);}
+.lookup-snap img{width:100%;max-height:170px;object-fit:contain;border-radius:12px;background:var(--bg);border:1px solid var(--line);}
+.ls-msg{font-size:12.5px;color:var(--muted);margin:10px 0 8px;line-height:1.6;}
+.ls-cands{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;}
+.ls-cands:empty{display:none;}
+.lr-cand{padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);
+  font-size:14px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inherit;transition:transform .12s ease;}
+.lr-cand:active{transform:scale(.95);}
+.lr-cand.hit{border-color:var(--blue);background:var(--blue-l);color:var(--blue-d);}
+html.dark .lr-cand.hit{color:var(--blue-l);}
+.lr-link{color:var(--blue);text-decoration:underline;cursor:pointer;}
+
+/* ==================== 补签卡 ==================== */
+.cal-makeup{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border-radius:12px;
+  background:var(--amber-l);border:1px solid rgba(255,159,28,.35);}
+html.dark .cal-makeup{background:#2A2113;border-color:rgba(255,159,28,.28);}
+.cal-makeup .cm-txt{font-size:12.5px;font-weight:700;color:#B26A00;}
+html.dark .cal-makeup .cm-txt{color:var(--amber);}
+.cal-makeup .cm-cards{font-size:12px;color:var(--muted);margin-left:auto;}
+.cal-makeup .btn{flex:none;}
+.cal-cell.makeup{background:var(--amber-l);color:#B26A00;font-weight:700;box-shadow:inset 0 0 0 2px var(--amber);}
+html.dark .cal-cell.makeup{background:#2A2113;color:var(--amber);}
+.cal-cell.can-makeup{cursor:pointer;box-shadow:inset 0 0 0 2px var(--amber);color:#B26A00;font-weight:700;}
+html.dark .cal-cell.can-makeup{color:var(--amber);}
+.cal-cell.can-makeup:active{transform:scale(.94);}
+
+/* ==================== 商城道具 ==================== */
+.shop-cards-head{display:flex;align-items:baseline;gap:8px;margin:14px 14px 8px;font-size:13px;}
+.shop-cards-head .muted{font-size:11.5px;}
+.shop-cards{margin:0 14px 4px;display:flex;flex-direction:column;gap:8px;}
+.scard{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:var(--card);box-shadow:var(--shadow-s);}
+.scard-emoji{width:42px;height:42px;border-radius:12px;background:var(--amber-l);display:flex;align-items:center;justify-content:center;font-size:20px;flex:none;}
+html.dark .scard-emoji{background:#2A2113;}
+.scard-info{flex:1;min-width:0;}
+.scard-info b{display:block;font-size:13.5px;}
+.scard-info small{display:block;font-size:11.5px;color:var(--muted);}
+.scard .sc-buy{flex:none;}
+.dl-weak{font-size:11.5px;color:var(--muted);margin:2px 0 10px;line-height:1.6;}

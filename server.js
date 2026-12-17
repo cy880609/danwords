@@ -20,7 +20,9 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
-  '.svg': 'image/svg+xml'
+  '.svg': 'image/svg+xml',
+  '.wasm': 'application/wasm',
+  '.gz': 'application/gzip'
 };
 
 const CORS = {
@@ -389,6 +391,16 @@ function serveStatic(res, pathname) {
         if (e2) return send(res, 'Not Found', 404, 'text/plain; charset=utf-8');
         send(res, html, 200, MIME['.html']);
       });
+      return;
+    }
+    // OCR 资源体积大且很少变动，单独给长缓存，避免每次查词都重新下载
+    if (pathname.indexOf('/ocr/') === 0) {
+      const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+      res.writeHead(200, Object.assign({}, CORS, {
+        'Content-Type': type,
+        'Cache-Control': 'public, max-age=31536000, immutable'
+      }));
+      res.end(data);
       return;
     }
     send(res, data, 200, MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');

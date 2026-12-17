@@ -228,6 +228,7 @@
           <span>连续打卡 <b id="calStreak">0</b> 天</span>
           <span class="cal-legend"><i class="dot-l"></i>已学 <i class="dot-t"></i>今天</span>
         </div>
+        <div class="cal-makeup" id="calMakeup" style="display:none"></div>
       </div>
 
       <div class="card tip-card">
@@ -517,9 +518,17 @@
         <video id="lookupVideo" autoplay playsinline muted></video>
         <div class="lc-actions">
           <button class="btn btn-ghost btn-sm" onclick="Lookup.closeCamera()">关闭相机</button>
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('lookupFile').click()">📁 相册选图</button>
           <button class="btn btn-primary btn-sm" onclick="Lookup.snap()">拍照识别</button>
         </div>
+        <input type="file" id="lookupFile" accept="image/*" style="display:none" onchange="Lookup.pickFile(this)">
         <p class="muted" id="lookupCamTip" style="font-size:12px;text-align:center;padding:8px"></p>
+      </div>
+      <div id="lookupSnapBox" class="lookup-snap" style="display:none">
+        <img id="lookupSnapImg" alt="拍摄的单词照片">
+        <div class="ls-msg" id="lookupSnapMsg"></div>
+        <div class="ls-cands" id="lookupCands"></div>
+        <button class="btn btn-ghost btn-sm" onclick="Lookup.clearSnap()">重新拍一张</button>
       </div>
       <div id="lookupResult" class="lookup-result" style="display:none"></div>
       <div class="lookup-history">
@@ -565,6 +574,8 @@
         <div class="shop-wallet">🪙 <b id="shopCoins">0</b></div>
       </div>
       <div class="shop-tip">每答对 1 题 +3 铜板，完成每日目标再 +20</div>
+      <div class="shop-cards-head"><b>道具</b><span class="muted">消耗品，用完即止</span></div>
+      <div class="shop-cards" id="shopCards"></div>
       <div class="shop-grid" id="shopGrid"></div>
       <div class="card shop-owned">
         <div class="section-head"><h2>我的装扮</h2><span class="section-note" id="shopOwnedN">0 件</span></div>

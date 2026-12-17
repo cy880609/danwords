@@ -41,6 +41,10 @@ const defaultState = () => ({
   games: { stand: 0, grab: 0, battle: { win: 0, lose: 0 }, match: 0, syno: 0 },
   // 铜板购：已兑换的装扮 id -> 时间戳
   shop: {},
+  // 消耗型道具：{ makeup: 补签卡数量 }
+  cards: { makeup: 0 },
+  // 补签过的日期（YYYY-MM-DD），用来把断掉的那天补回连续打卡
+  makeup: [],
   // 闯关地图：'单元名#关卡序号' -> { stars, best, at }
   levels: {},
   // 一起背：已加入的公开学习小组 id
@@ -90,6 +94,9 @@ function load(){
     s.games.battle = Object.assign({win:0,lose:0}, s.games.battle||{});
     s.levels = s.levels || {};
     s.shop = s.shop || {};
+    s.cards = Object.assign({ makeup:0 }, s.cards||{});
+    s.cards.makeup = Math.max(0, Number(s.cards.makeup)||0);
+    s.makeup = Array.isArray(s.makeup) ? s.makeup.filter(x=>typeof x==='string') : [];
     s.social = Object.assign({ groups:[] }, s.social||{});
     s.updatedAt = s.updatedAt||0;
     if(!Array.isArray(s.social.groups)) s.social.groups=[];
@@ -1740,20 +1747,45 @@ const App = {
     const startPad=(new Date(y,m,1).getDay()+6)%7;   // 周一为第一列
     const days=new Date(y,m+1,0).getDate();
     const today=todayStr();
+    const brk=this.breakDay();
     let html='', done=0;
     for(let i=0;i<startPad;i++) html+='<div class="cal-cell blank"></div>';
     for(let d=1;d<=days;d++){
       const k=todayStr(new Date(y,m,d));
-      const h=state.history[k];
-      const has=!!(h&&((h.learned||0)>0||(h.quiz||0)>0));
+      const has=this.hasLearned(k);
+      const isMakeup=this.isMakeup(k);
       const isToday=k===today;
       const isFuture=new Date(y,m,d).getTime()>new Date(y,m,now.getDate()).getTime();
       if(has) done++;
-      html+='<div class="cal-cell'+(has?' done':'')+(isToday?' today':'')+(isFuture&&!has?' future':'')+'">'+d+'</div>';
+      const canMakeup=(k===brk);
+      html+='<div class="cal-cell'+(has?' done':'')+(isMakeup?' makeup':'')+(isToday?' today':'')+
+        (isFuture&&!has?' future':'')+(canMakeup?' can-makeup':'')+
+        '" onclick="App.tapDay(\''+k+')"'+'>'+d+'</div>';
     }
     box.innerHTML=html;
     const meta=document.getElementById('calMeta'); if(meta) meta.textContent='本月 '+done+' 天';
     const st=document.getElementById('calStreak'); if(st) st.textContent=this.calcStreak();
+    // 补签区
+    const mk=document.getElementById('calMakeup');
+    if(mk){
+      const n=this.makeupCards();
+      if(brk){
+        mk.style.display='flex';
+        mk.innerHTML='<span class="cm-txt">'+brk.slice(5).replace('-','/')+' 断签了</span>'+
+          '<button class="btn btn-primary btn-sm" onclick="App.useMakeup(\''+brk+'\')"'+(n>0?'':' disabled')+'>补签'+(n>0?'（剩 '+n+' 张）':'（无卡）')+'</button>';
+      }else{
+        mk.style.display='flex';
+        mk.innerHTML='<span class="cm-txt">连续打卡没断</span><span class="cm-cards">🪙 补签卡 ×'+n+'</span>';
+      }
+    }
+  },
+  // 点日历上的某一天：如果是断签的那天且有卡，就直接补签
+  tapDay(k){
+    if(this.isMakeup(k)){ this.toast(k.slice(5)+' 已经补过签了'); return; }
+    if(this.hasLearned(k)){ this.toast(k.slice(5)+' 当天有学习记录'); return; }
+    if(k>=todayStr()){ this.toast('还没到那一天'); return; }
+    if(k!==this.breakDay()){ this.toast('只能补签断掉的那一天（'+this.breakDay().slice(5)+'）'); return; }
+    this.useMakeup(k);
   },
 
   /* ---------- 学习（测验式卡片） ---------- */
@@ -1997,6 +2029,8 @@ const App = {
     const gain=ok?(firstPass?5:2):1;
     session.coins+=gain; state.coins=this.coins()+gain;
     session.retest=!firstPass;
+    // 闯关模式：逐词记录本关掌握情况（一个词只要答对过就算掌握）
+    if(session.levelKey) Levels.markResult(session.levelKey,w.word,ok);
     save(); saveSession(); this.updateChrome();
     if(ok) this.stamp();
   },
@@ -2069,7 +2103,7 @@ const App = {
     document.getElementById('studyDone').textContent=n;
     document.getElementById('doneWrap').classList.add('show');
     this.renderDoneWrong();
-    if(session.levelKey) this.renderLevelDone(session.levelKey,acc);
+    if(session.levelKey) this.renderLevelDone(session.levelKey,Levels.accuracy(session.levelKey,(Levels.list().find(x=>x.key===session.levelKey)||{}).words||[]));
     else { const dl=document.getElementById('doneLevel'); if(dl){ dl.innerHTML=''; dl.classList.remove('show'); } const da=document.querySelector('#doneWrap .done-actions'); if(da) da.style.display=''; }
     save(); this.updateChrome();
     Tasks.check();
@@ -2107,18 +2141,34 @@ const App = {
     const passed=stars>=1;
     const next=Levels.nextKey(key);
     const nextOpen=next?Levels.unlocked(next):false;
+    const weak=Levels.weakWords(key);
+    const total=(Levels.list().find(x=>x.key===key)||{words:[]}).words.length;
     box.classList.add('show');
     box.innerHTML=
       '<div class="dl-head"><b>第 '+no+' 关</b><span>'+(passed?(stars>=3?'完美通关！':'通关成功'):'正确率不够，再打一次拿星')+'</span></div>'+
       '<div class="dl-stars'+(stars>=3?' gold':'')+'">'+txt+'</div>'+
-      '<div class="dl-note">正确率 '+acc+'% · 关卡星级只升不降，重打可以刷满</div>'+
+      '<div class="dl-note">本关掌握 '+(total-weak.length)+'/'+total+' 词 · 正确率 '+acc+'% · 星级只升不降</div>'+
+      (weak.length?'<div class="dl-weak">还有 '+weak.length+' 个词没答对：'+weak.slice(0,6).map(w=>escapeHtml(w.word)).join('、')+(weak.length>6?' 等':'')+'</div>':'')+
       '<div class="dl-acts">'+
+        (weak.length?'<button class="btn btn-primary" onclick="App.retryLevelWrong()">只重打错词（'+weak.length+'）</button>':'')+
         (next&&nextOpen?'<button class="btn btn-primary" onclick="App.nextLevel()">下一关 ›</button>':'')+
         '<button class="btn btn-ghost" onclick="App.retryLevel()">重打本关</button>'+
         '<button class="btn btn-ghost" onclick="App.go(\'map\')">回到地图</button>'+
       '</div>';
     const da=document.querySelector('#doneWrap .done-actions');
     if(da) da.style.display='none';
+  },
+  // 只重打本关没答对的词，掌握率会跟着涨
+  retryLevelWrong(){
+    const key=session.levelKey; if(!key){ this.toast('这不是闯关模式'); return; }
+    const L=Levels.list().find(x=>x.key===key);
+    if(!L){ this.toast('这一关已经不在当前词书里'); return; }
+    const det=(Levels.rec(key).detail)||{};
+    const weak=L.words.filter(w=>det[w.word]!==true);
+    if(!weak.length){ this.toast('这一关的词你全答对过了'); return; }
+    const list=weak.map(w=>WORDS.filter(x=>x.word===w.word)[0]).filter(Boolean);
+    if(!list.length){ this.toast('这些词已不在当前词书里'); return; }
+    this.startWordSession(list,false,{ keepOrder:true, levelKey:key });
   },
   nextLevel(){
     const key=session.levelKey; if(!key) return;
@@ -2876,12 +2926,44 @@ const App = {
   },
 
   /* ---------- 统计 ---------- */
+  // 某天算「打卡」：有学习记录，或用补签卡补过
+  hasLearned(d){
+    const h=state.history[d];
+    if(h&&((h.learned||0)>0||(h.quiz||0)>0)) return true;
+    return this.isMakeup(d);
+  },
+  makeupDates(){ return Array.isArray(state.makeup)?state.makeup:[]; },
+  isMakeup(d){ return this.makeupDates().indexOf(d)>=0; },
+  makeupCards(){ return (state.cards&&state.cards.makeup)||0; },
+  // 当前连续段之前断掉的那天（补签只能补这一天）
+  breakDay(){
+    const d=new Date();
+    if(!this.hasLearned(todayStr(d))) d.setTime(d.getTime()-DAY);
+    let guard=0;
+    while(this.hasLearned(todayStr(d)) && guard++<400) d.setTime(d.getTime()-DAY);
+    const bd=todayStr(d);
+    return bd<todayStr() ? bd : '';
+  },
+  // 用补签卡把断掉的那天补回来
+  useMakeup(dateStr){
+    if(!dateStr) { this.toast('没有可补签的日子'); return false; }
+    if(this.hasLearned(dateStr)){ this.toast('这一天已经有学习记录了'); return false; }
+    if(this.makeupCards()<=0){ this.toast('没有补签卡，去商城兑换一张'); return false; }
+    if(dateStr!==this.breakDay()){ this.toast('只能补签断掉的那一天'); return false; }
+    state.cards.makeup=this.makeupCards()-1;
+    state.makeup=this.makeupDates().concat([dateStr]);
+    save();
+    this.renderCalendar();
+    this.updateChrome();
+    this.toast('已补签 '+dateStr.slice(5)+'，连续打卡继续了');
+    return true;
+  },
   calcStreak(){
     let streak=0; const d=new Date();
-    if(!(state.history[todayStr(d)]&&state.history[todayStr(d)].learned)) d.setTime(d.getTime()-DAY);
+    if(!this.hasLearned(todayStr(d))) d.setTime(d.getTime()-DAY);
     while(true){
-      const h=state.history[todayStr(d)];
-      if(h&&h.learned>0){streak++;d.setTime(d.getTime()-DAY);}else break;
+      if(this.hasLearned(todayStr(d))){ streak++; d.setTime(d.getTime()-DAY); }
+      else break;
     }
     return streak;
   },
@@ -3457,12 +3539,27 @@ const Sync = {
     }
     // 闯关星级：每关取星数与最佳正确率的最大值，多端合并不丢星
     for(const [k,lv] of Object.entries(cloudData.levels||{})){
-      const cur=state.levels[k]||{stars:0,best:0,at:0};
+      const cur=state.levels[k]||{stars:0,best:0,at:0,detail:{}};
+      // 逐词掌握情况：任一端答对过就算掌握
+      const det=Object.assign({}, cur.detail||{});
+      Object.entries(lv.detail||{}).forEach(([w,v])=>{
+        if(v===true) det[w]=true;
+        else if(det[w]!==true) det[w]=false;
+      });
       state.levels[k]={
         stars:Math.max(cur.stars||0,lv.stars||0),
         best:Math.max(cur.best||0,lv.best||0),
-        at:Math.max(cur.at||0,lv.at||0)
+        at:Math.max(cur.at||0,lv.at||0),
+        detail:det
       };
+    }
+    // 补签卡数量取大；补签过的日期取并集
+    state.cards=Object.assign({ makeup:0 }, state.cards||{});
+    state.cards.makeup=Math.max(state.cards.makeup||0, (cloudData.cards&&cloudData.cards.makeup)||0);
+    if(Array.isArray(cloudData.makeup)){
+      const set=new Set(state.makeup||[]);
+      cloudData.makeup.forEach(d=>set.add(d));
+      state.makeup=Array.from(set);
     }
     state.broken=Object.assign({},cloudData.broken||{},state.broken||{});
     state.shop=Object.assign({},cloudData.shop||{},state.shop||{});
@@ -4401,8 +4498,34 @@ const Levels = {
   },
   list(){ if(!this.cache) this.build(); return this.cache; },
   invalidate(){ this.cache=null; },
-  rec(key){ return (state.levels&&state.levels[key])||{stars:0,best:0,at:0}; },
+  rec(key){ return (state.levels&&state.levels[key])||{stars:0,best:0,at:0,detail:{}}; },
   starsOf(key){ return this.rec(key).stars||0; },
+  // 记录某个词在本关是否答对过（答对过就一直算掌握）
+  markResult(key, word, ok){
+    if(!key||!word) return;
+    const rec=this.rec(key);
+    const det=Object.assign({}, rec.detail||{});
+    if(ok) det[word]=true;
+    else if(det[word]!==true) det[word]=false;
+    rec.detail=det;
+    state.levels[key]=rec;
+  },
+  // 本关掌握率：每个词按「最好一次」算，重打错词可以补上来
+  accuracy(key, words){
+    const det=(this.rec(key).detail)||{};
+    const list=words&&words.length?words:[];
+    if(!list.length) return 0;
+    let ok=0;
+    list.forEach(w=>{ if(det[w.word]===true) ok++; });
+    return Math.round(ok/list.length*100);
+  },
+  // 本关还没掌握的词
+  weakWords(key){
+    const L=this.list().find(x=>x.key===key);
+    if(!L) return [];
+    const det=(this.rec(key).detail)||{};
+    return L.words.filter(w=>det[w.word]!==true);
+  },
   // 关卡的全局序号（1 起）
   noOf(key){
     const L=this.list();
@@ -4440,7 +4563,7 @@ const Levels = {
     const old=this.rec(key);
     const best=Math.max(old.best||0, acc||0);
     const st=Math.max(old.stars||0, stars);
-    state.levels[key]={ stars:st, best:best, at:Date.now() };
+    state.levels[key]={ stars:st, best:best, at:Date.now(), detail:Object.assign({}, old.detail||{}) };
     save();
     this.invalidate();
     return stars;
@@ -5045,6 +5168,103 @@ const Syno = {
   }
 };
 
+/* ==================== 本地 OCR：让相机查词真的能认字 ====================
+ * 用 tesseract.js 在浏览器本地跑英文 OCR。图片不离开设备。
+ * 识别引擎与英文模型已本地化到 ocr/ 目录，首次使用后写入 IndexedDB 缓存。
+ */
+const Ocr = {
+  libReady:false,
+  libPromise:null,
+  worker:null,
+  workerPromise:null,
+  idleTimer:null,
+  IDLE_MS:120000,
+
+  base(){ return location.pathname.replace(/[^/]*$/,''); },
+
+  // 浏览器是否支持 WASM SIMD（不支持就只能手动输入）
+  simdOk(){
+    try{
+      return WebAssembly.validate(new Uint8Array([
+        0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11
+      ]));
+    }catch(e){ return false; }
+  },
+
+  // 长时间不用就释放识别引擎，避免在后台占着几十 MB 内存
+  touch(){
+    clearTimeout(this.idleTimer);
+    this.idleTimer=setTimeout(()=>{ this.dispose(); },this.IDLE_MS);
+  },
+  async dispose(){
+    clearTimeout(this.idleTimer); this.idleTimer=null;
+    if(this.worker){ try{ await this.worker.terminate(); }catch(e){} }
+    this.worker=null; this.workerPromise=null;
+  },
+
+  loadLib(){
+    if(this.libReady) return Promise.resolve(true);
+    if(this.libPromise) return this.libPromise;
+    this.libPromise=new Promise((resolve,reject)=>{
+      const s=document.createElement('script');
+      s.src=this.base()+'ocr/tesseract.min.js';
+      s.async=true;
+      s.onload=()=>{ this.libReady=true; resolve(true); };
+      s.onerror=()=>{ this.libPromise=null; reject(new Error('识别组件加载失败')); };
+      document.head.appendChild(s);
+    });
+    return this.libPromise;
+  },
+
+  ensure(onProgress){
+    if(this.worker) return Promise.resolve(this.worker);
+    if(this.workerPromise) return this.workerPromise;
+    if(!this.simdOk()) return Promise.reject(new Error('当前浏览器不支持本地识别，请手动输入'));
+    this.workerPromise=(async()=>{
+      await this.loadLib();
+      if(typeof Tesseract==='undefined') throw new Error('识别组件不可用');
+      const b=this.base();
+      // OEM 1 = 仅 LSTM 引擎，核心文件更小；corePath/langPath 指向本地 ocr/ 目录
+      const w=await Tesseract.createWorker('eng',1,{
+        workerPath:b+'ocr/worker.min.js',
+        corePath:b+'ocr/',
+        langPath:b+'ocr/',
+        gzip:true,
+        logger:m=>{ if(onProgress&&m&&m.status) onProgress(m); }
+      });
+      this.worker=w;
+      this.touch();
+      return w;
+    })().catch(e=>{ this.workerPromise=null; throw e; });
+    return this.workerPromise;
+  },
+
+  // 识别画布里的英文，返回候选词（命中词库的排前面）
+  async recognize(canvas,onProgress){
+    const w=await this.ensure(onProgress);
+    const res=await w.recognize(canvas);
+    this.touch();
+    return this.candidates((res&&res.data&&res.data.text)||'');
+  },
+
+  candidates(text){
+    const dict=new Set();
+    visibleWords().forEach(w=>dict.add(String(w.word).toLowerCase()));
+    const seen=new Set(), out=[];
+    String(text||'').split(/[^A-Za-z'\-]+/).forEach(tok=>{
+      const s=tok.replace(/^[-']+|[-']+$/g,'').toLowerCase();
+      if(s.length<2||s.length>20) return;
+      if(!/^[a-z][a-z'\-]*$/.test(s)) return;
+      if(seen.has(s)) return;
+      seen.add(s);
+      const d=Dict.get(s);
+      out.push({ w:s, hit:dict.has(s)||!!(d&&(d.etym||(d.ee&&d.ee.length))) });
+    });
+    out.sort((a,b)=>(b.hit?1:0)-(a.hit?1:0) || b.w.length-a.w.length);
+    return out.slice(0,10);
+  }
+};
+
 /* ==================== 查词 ==================== */
 const Lookup = {
   stream:null,
@@ -5071,7 +5291,7 @@ const Lookup = {
     this.q=''; const cl=document.getElementById('lookupClear'); if(cl) cl.style.display='none';
     const rs=document.getElementById('lookupResult'); if(rs) rs.style.display='none';
   },
-  cancel(){ this.clear(); App.go('word'); },
+  cancel(){ this.closeCamera(); this.clearSnap(); this.clear(); App.go('word'); },
   showResults(hits,q){
     const rs=document.getElementById('lookupResult'); if(!rs)return;
     if(!hits.length){
@@ -5144,14 +5364,85 @@ const Lookup = {
     const box=document.getElementById('lookupCameraBox'); if(box) box.style.display='none';
   },
   snap(){
-    const v=document.getElementById('lookupVideo'); if(!v)return;
+    const v=document.getElementById('lookupVideo'); if(!v) return;
+    const c=this.capture(v);
+    if(!c){ App.toast('拍照失败，请手动输入'); return; }
+    this.closeCamera();
+    this.recognizeSnap(c);
+  },
+  // 从视频流抓一帧
+  capture(v){
     try{
-      const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight;
-      c.getContext('2d').drawImage(v,0,0);
-      const url=c.toDataURL('image/png');
-      window.open(url,'_blank');
-      App.toast('已拍照，请在输入框输入图中单词');
-    }catch(e){ App.toast('拍照失败，请手动输入'); }
+      const c=document.createElement('canvas');
+      c.width=v.videoWidth||640; c.height=v.videoHeight||480;
+      c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+      return c;
+    }catch(e){ return null; }
+  },
+  // 本地识别并给出候选词
+  async recognizeSnap(c){
+    const box=document.getElementById('lookupSnapBox');
+    const img=document.getElementById('lookupSnapImg');
+    const msg=document.getElementById('lookupSnapMsg');
+    const cands=document.getElementById('lookupCands');
+    if(box) box.style.display='block';
+    if(img) img.src=c.toDataURL('image/jpeg',0.72);
+    if(msg) msg.textContent='正在本地识别…首次使用需下载识别引擎';
+    if(cands) cands.innerHTML='';
+    try{
+      const list=await Ocr.recognize(c,m=>{
+        if(!msg||!m) return;
+        if(/loading language|initializing/i.test(String(m.status||'')))
+          msg.textContent='正在准备识别引擎…'+Math.round((m.progress||0)*100)+'%';
+      });
+      if(!list.length){
+        if(msg) msg.innerHTML='没认出英文单词。换个角度拍清晰点，或<a class="lr-link" onclick="document.getElementById(\'lookupInput\').focus()">手动输入</a>。';
+        return;
+      }
+      if(msg) msg.textContent='识别到这些词，点一下看释义：';
+      if(cands) cands.innerHTML=list.map(x=>
+        '<button class="lr-cand'+(x.hit?' hit':'')+'" onclick="Lookup.pickCandidate(\''+escapeHtml(x.w)+'\')">'+escapeHtml(x.w)+'</button>'
+      ).join('');
+      const hits=list.filter(x=>x.hit);
+      // 只识别到一个词且词库里能查到：直接出释义，像百词斩那样一步到位
+      if(list.length===1 && hits.length===1){ this.openWord(list[0].w); return; }
+      App.toast('识别到 '+list.length+' 个词');
+    }catch(e){
+      if(msg) msg.innerHTML='本地识别不可用（'+escapeHtml(e.message||'未知错误')+'），请手动输入';
+      App.toast('识别失败，请手动输入单词');
+    }
+  },
+  // 从相册选一张图来识别（桌面端没有相机时也能用）
+  pickFile(input){
+    const f=input&&input.files&&input.files[0];
+    if(!f) return;
+    const url=URL.createObjectURL(f);
+    const img=new Image();
+    img.onload=()=>{
+      const maxW=1280;
+      const scale=Math.min(1, maxW/(img.naturalWidth||img.width||maxW));
+      const c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round((img.naturalWidth||img.width)*scale));
+      c.height=Math.max(1,Math.round((img.naturalHeight||img.height)*scale));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url);
+      input.value='';
+      this.closeCamera();
+      this.recognizeSnap(c);
+    };
+    img.onerror=()=>{ URL.revokeObjectURL(url); input.value=''; App.toast('图片读不出来，换一张试试'); };
+    img.src=url;
+  },
+  pickCandidate(word){
+    const inp=document.getElementById('lookupInput');
+    if(inp) inp.value=word;
+    this.q=word;
+    this.submit();
+  },
+  clearSnap(){
+    const box=document.getElementById('lookupSnapBox'); if(box) box.style.display='none';
+    const img=document.getElementById('lookupSnapImg'); if(img) img.removeAttribute('src');
+    const cands=document.getElementById('lookupCands'); if(cands) cands.innerHTML='';
   }
 };
 
@@ -5164,6 +5455,10 @@ const Shop = {
     {id:'card_gold',name:'金色词卡',emoji:'🃏',price:150,desc:'学习卡片升级金色描边'},
     {id:'emoji_pack',name:'表情包',emoji:'😀',price:60,desc:'解锁一组学习表情'},
     {id:'name_badge',name:'专属称号',emoji:'🏷️',price:200,desc:'昵称后显示「词破达人」'}
+  ],
+  // 消耗型道具（可叠加数量，不是永久拥有）
+  cards:[
+    {id:'makeup',key:'makeup',name:'补签卡',emoji:'🗓️',price:60,desc:'断签后补回连续打卡天数',max:9}
   ],
   render(){
     const set=(id,v)=>{const e=document.getElementById(id); if(e) e.textContent=v;};
@@ -5179,6 +5474,26 @@ const Shop = {
     set('shopOwnedN',keys.length+' 件');
     const ol=document.getElementById('shopOwnedList');
     if(ol) ol.innerHTML=keys.length?keys.map(id=>{const it=this.items.find(x=>x.id===id);return '<span class="so-chip">'+(it?it.emoji+' '+it.name:id)+'</span>';}).join(''):'<span class="muted" style="font-size:12px">还没有兑换任何装扮</span>';
+    // 道具区
+    const cb=document.getElementById('shopCards');
+    if(cb) cb.innerHTML=this.cards.map(c=>{
+      const n=(state.cards&&state.cards[c.key])||0;
+      return '<div class="scard">'+
+        '<div class="scard-emoji">'+c.emoji+'</div>'+
+        '<div class="scard-info"><b>'+c.name+(n?' ×'+n:'')+'</b><small>'+c.desc+'</small></div>'+
+        '<button class="sc-buy" onclick="Shop.buyCard(\''+c.id+'\')"'+(n>=c.max?' disabled':'')+'>🪙 '+c.price+'</button>'+
+      '</div>';
+    }).join('');
+  },
+  buyCard(id){
+    const c=this.cards.find(x=>x.id===id); if(!c) return;
+    const n=(state.cards&&state.cards[c.key])||0;
+    if(n>=c.max){ App.toast('最多只能囤 '+c.max+' 张'); return; }
+    if(state.coins<c.price){ App.toast('铜板不够，继续学习赚铜板吧'); return; }
+    state.coins-=c.price;
+    state.cards[c.key]=n+1;
+    save(); App.updateChrome(); this.render();
+    App.toast('已兑换 '+c.name+' ×1');
   },
   buy(id){
     const it=this.items.find(x=>x.id===id); if(!it)return;
